@@ -200,3 +200,8 @@ do $$ begin
   begin alter publication supabase_realtime add table public.scores; exception when others then null; end;
   begin alter publication supabase_realtime add table public.events; exception when others then null; end;
 end $$;
+
+-- Let signed-in users reach the tables (row-level security above still decides which rows).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
