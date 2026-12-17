@@ -13,14 +13,14 @@ const Q=[
  {id:'job',t:'choice',q:'Your work day is mostly…',o:[['desk','Sitting (desk job, study)'],['stand','On my feet (shop, teaching)'],['phys','Physical work']],req:1},
  {id:'stepsNow',t:'choice',q:'Steps on a normal day right now?',o:[['3000','Under 4,000'],['5500','4,000 to 7,000'],['8500','7,000 to 10,000'],['11000','Over 10,000'],['5000','No idea']],req:1},
  {id:'exp',t:'choice',q:'Training experience',o:[['1','Beginner (never trained or long break)'],['1.5','Some (under 1 year)'],['2','Intermediate (1-3 years)'],['3','Advanced (3+ years)']],req:1},
- {id:'equip',t:'choice',q:'Where will you train?',o:[['home0','Home, no equipment'],['homeDB','Home with dumbbells'],['small','Small gym (dumbbells, barbell, bench)'],['gym','Full gym (machines, cables, racks)']],req:1},
- {id:'extras',t:'multi',q:'Do you also have any of these?',skip:a=>a.equip==='gym',o:a=>[...(a.equip!=='small'?[['h','A bench (or a sturdy step)']]:[]),...(a.equip==='small'?[['r','A squat rack']]:[]),['p','A pull-up bar'],['k','Resistance bands'],['none','None']]},
+ {id:'equip',t:'multi',q:'Where can you train?',hint:'Pick all that apply, e.g. PG gym on weekdays and home at weekends.',o:[['home0','Home, no equipment'],['homeDB','Home with dumbbells'],['small','Small gym (dumbbells, barbell, bench)'],['gym','Full gym (machines, cables, racks)']],req:1},
+ {id:'extras',t:'multi',q:'Do you also have any of these?',skip:a=>arr(a.equip).includes('gym'),o:a=>[...(!arr(a.equip).includes('small')?[['h','A bench (or a sturdy step)']]:[]),...(arr(a.equip).includes('small')?[['r','A squat rack']]:[]),['p','A pull-up bar'],['k','Resistance bands'],['none','None']]},
  {id:'days',t:'choice',q:'How many days a week can you train?',o:[['2','2 days'],['3','3 days'],['4','4 days'],['5','5 days'],['6','6 days']],req:1},
  {id:'len',t:'choice',q:'How long per session?',o:[['30','30 min'],['45','45 min'],['60','60 min']],req:1},
  {id:'focus',t:'multi',q:'What do you want to focus on?',hint:'Pick up to 3.',max:3,o:[['full','Whole body'],['core','Core and abs'],['arms','Arms'],['legs','Legs'],['glutes','Glutes'],['chest','Chest'],['back','Back'],['shoulders','Shoulders']]},
- {id:'cardio',t:'choice',q:'Cardio goal',o:[['none','Just daily steps'],['fat','Fat-burn cardio (walk, cycle)'],['5k','Run 5K'],['10k','Run faster 5K / 10K'],['hiit','Stamina (short intervals)']],req:1},
- {id:'canRun',t:'choice',q:'How long can you run without stopping?',skip:a=>!['5k','10k'].includes(a.cardio),o:[['0','Under 2 minutes'],['10','5 to 10 minutes'],['20','20+ minutes']]},
- {id:'runGoal',t:'text',q:'Target 5K time (optional)',ph:'e.g. 28:00',skip:a=>!['5k','10k'].includes(a.cardio),hint:'Minutes:seconds. Leave blank to just finish.'},
+ {id:'cardio',t:'multi',q:'Cardio goals',hint:'Pick all that apply. Your main program follows the most demanding one.',o:[['none','Just daily steps'],['fat','Fat-burn cardio (walk, cycle)'],['5k','Run 5K'],['10k','Run faster 5K / 10K'],['hiit','Stamina (short intervals)']],req:1},
+ {id:'canRun',t:'choice',q:'How long can you run without stopping?',skip:a=>!arr(a.cardio).some(x=>['5k','10k'].includes(x)),o:[['0','Under 2 minutes'],['10','5 to 10 minutes'],['20','20+ minutes']]},
+ {id:'runGoal',t:'text',q:'Target 5K time (optional)',ph:'e.g. 28:00',skip:a=>!arr(a.cardio).some(x=>['5k','10k'].includes(x)),hint:'Minutes:seconds. Leave blank to just finish.'},
  {id:'diet',t:'choice',q:'How do you eat?',o:[['veg','Vegetarian'],['egg','Vegetarian + eggs'],['nonveg','Non-vegetarian'],['vegan','Vegan'],['jain','Jain']],req:1},
  {id:'allergy',t:'text',q:'Allergies or foods you avoid (optional)',ph:'e.g. lactose, peanuts, mushrooms'},
  {id:'wake',t:'time',q:'Usual wake-up time',def:()=>'06:45',req:1},
@@ -30,14 +30,15 @@ const Q=[
  {id:'kitchen',t:'choice',q:'Your kitchen',o:[['full','Full kitchen'],['basic','Basic (microwave, kettle, induction)'],['none','No kitchen (PG/hostel food)']],req:1},
  {id:'fridge',t:'choice',q:'Do you have a fridge?',o:[['yes','Yes'],['freezer','Yes, with a freezer'],['no','No']],req:1},
  {id:'prepDay',t:'choice',q:'Meal-prep day',o:[['0','Sunday'],['6','Saturday'],['3','Wednesday'],['-1','I won\'t meal prep']],req:1},
- {id:'weekend',t:'choice',q:'Weekends usually look like…',o:[['same','Same routine'],['travel','Travel or home visits'],['social','Eating out with friends']],req:1},
+ {id:'weekend',t:'multi',q:'Weekends usually look like…',hint:'Pick all that apply.',o:[['same','Same routine'],['travel','Travel or home visits'],['social','Eating out with friends']],req:1},
  {id:'struggle',t:'multi',q:'What usually breaks your streak?',o:[['crave','Junk cravings'],['friends','Friends and eating out'],['tired','Too tired after work'],['bored','Getting bored or distracted'],['late','Late nights'],['stress','Stress eating'],['none','Nothing yet']]}
 ];
 
+const arr=x=>Array.isArray(x)?x:(x==null||x===''?[]:[x]);
 const r5=x=>Math.round(x/5)*5, r10=x=>Math.round(x/10)*10;
 const tm=s=>{if(!s)return null;const[a,b]=s.split(':').map(Number);return a*60+b};
 const ft=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
-const has=(a,k,v)=>(a[k]||[]).includes(v);
+const has=(a,k,v)=>arr(a[k]).includes(v);
 const uid=()=>Math.random().toString(36).slice(2,9);
 
 function targets(a){
@@ -69,7 +70,7 @@ function targets(a){
 }
 
 function ctxOf(a){
- let eq={home0:'n',homeDB:'nd',small:'ndbh',gym:'ndbhrcpk'}[a.equip]||'n';
+ let eq='n';for(const e of arr(a.equip))for(const ch of ({home0:'n',homeDB:'nd',small:'ndbh',gym:'ndbhrcpk'}[e]||''))if(!eq.includes(ch))eq+=ch;
  for(const x of a.extras||[])if(x!=='none'&&!eq.includes(x))eq+=x;
  const w=+a.weight,h=+a.height,bmi=w/((h/100)**2),avoid=new Set();
  if(has(a,'cond','knee')||bmi>32||has(a,'safety','preg')){avoid.add('K');avoid.add('J')}
@@ -111,9 +112,9 @@ function buildWorkout(tplKey,variant,c,focus,len,wi){
 }
 
 function schedule(a,c){
- const n=+a.days||3,cardio=a.cardio&&a.cardio!=='none';
+ const n=+a.days||3,CA=arr(a.cardio).filter(x=>x!=='none'),cardio=CA.length>0;
  let sN=n<=3?n:(cardio?n-2:n);sN=Math.max(2,sN);
- const travel=a.weekend==='travel';
+ const travel=arr(a.weekend).includes('travel');
  const DAYS={2:[1,4],3:travel?[1,3,4]:[1,3,5],4:travel?[1,2,4,5]:[1,2,4,5],5:travel?[1,2,3,4,5]:[1,2,3,5,6],6:[1,2,3,4,5,6]};
  const sd=DAYS[sN];
  const split={2:['FA','FB'],3:['FA','FB','FC'],4:['UA','LA','UB','LB'],5:['UA','LA','PU','PL','LG'],6:['PU','PL','LG','PU','PL','LG']}[sN];
@@ -121,7 +122,7 @@ function schedule(a,c){
  const workouts={},sch={0:{},1:{},2:{},3:{},4:{},5:{},6:{}},letters='ABCDEF',seen={};
  split.forEach((k,i)=>{seen[k]=(seen[k]||0);const W=buildWorkout(k,seen[k]++,c,focus,+a.len||45,i);const key=letters[i];W.name=W.name+(split.filter(x=>x===k).length>1?' '+(seen[k]):'');workouts[key]=W;sch[sd[i]].w=key});
  let cd=[];if(cardio){const free=[0,1,2,3,4,5,6].filter(d=>!sd.includes(d)&&!(travel&&d===5));
-  const want=n>=5&&['5k','10k'].includes(a.cardio)?3:2;
+  const want=n>=5&&CA.some(x=>['5k','10k'].includes(x))?3:2;
   const order=travel?[6,2,4,0,3,1]:[2,4,6,0,3,5,1];
   for(const d of order)if(free.includes(d)&&cd.length<want)cd.push(d);
   for(const d of [2,4,6,1,3,5])if(cd.length<want&&!cd.includes(d))cd.push(d);
@@ -130,7 +131,7 @@ function schedule(a,c){
 }
 function cardioType(a,c){
  const low=c.avoid.has('J');
- return{none:null,fat:low?'lowimp':'zone2','5k':'run5k_beg','10k':'run_int',hiit:low?'lowimp':'hiit'}[a.cardio]||null;
+ const CA=arr(a.cardio),M={fat:low?'lowimp':'zone2','5k':'run5k_beg','10k':'run_int',hiit:low?'lowimp':'hiit'};for(const k of ['10k','5k','hiit','fat'])if(CA.includes(k))return M[k];return null;
 }
 
 function meals(a,T){
@@ -175,6 +176,7 @@ function quests(a,T,sch,prepD){
  Q.push({id:'steps',name:'Steps goal',xp:20,days:all,ic:'steps'},{id:'nojunk',name:'No unplanned junk',xp:25,days:all,ic:'no'},{id:'sleep',name:'In bed on time',xp:15,days:all,ic:'bed'});
  if(has(a,'cond','adhd')||has(a,'struggle','tired'))Q.push({id:'gymfirst',name:'Train before the couch',xp:10,days:train,ic:'bolt'});
  if(has(a,'cond','pcos')||has(a,'cond','sugar'))Q.push({id:'postwalk',name:'10-min walk after a meal',xp:15,days:all,ic:'steps'});
+ Q.push({id:'photo',name:'Photo proof',xp:20,days:all,ic:'camera'});
  if(prepD>=0)Q.push({id:'prep',name:'Meal prep',xp:50,days:[prepD],ic:'pot'});
  if(has(a,'struggle','stress'))Q.push({id:'breathe',name:'5 min slow breathing',xp:10,days:all,ic:'smile'});
  return Q;
@@ -194,11 +196,11 @@ function notes(a,T){
  if(has(a,'cond','shoulder'))N.health.push('Shoulders: overhead pressing and dips are swapped out. Keep presses pain-free.');
  if(has(a,'cond','adhd'))N.tips.push('ADHD: make the gym automatic. Pack the bag the night before and go straight to train before you sit down.','The 10-minute deal: you only promise the warm-up. After 10 minutes you may stop. You almost never will.','Your favourite playlist or podcast is only allowed during workouts.','Swap 1-2 exercises every 4 weeks for novelty (Train → edit).','Body-double: train with a crew member and check each other\'s feed.','Never miss twice. A bad day just needs the minimum: a walk, protein, bed on time.');
  if(has(a,'struggle','crave'))N.tips.push('Cravings: use the Craving SOS button. Name it, wait 10 minutes, then swap or spend a treat token.');
- if(has(a,'struggle','friends')||a.weekend==='social')N.tips.push('Friends: say yes, but decide your order before you go. Protein first, one carb, skip sugary drinks.');
+ if(has(a,'struggle','friends')||arr(a.weekend).includes('social'))N.tips.push('Friends: say yes, but decide your order before you go. Protein first, one carb, skip sugary drinks.');
  if(has(a,'struggle','tired'))N.tips.push('Tired after work: eat your pre-workout snack about 90 minutes before training. Chill time comes after the workout, guilt-free.');
  if(has(a,'struggle','late'))N.tips.push('Late nights: phone charges outside your bed area; the wind-down reminder is your cue.');
  if(has(a,'struggle','stress'))N.tips.push('Stress: try 4 seconds in, 6 seconds out for 5 minutes before reaching for food.');
- if(a.weekend==='travel')N.tips.push('Travel weekends: pack a protein-heavy meal for the journey and do your long cardio at home.');
+ if(arr(a.weekend).includes('travel'))N.tips.push('Travel weekends: pack a protein-heavy meal for the journey and do your long cardio at home.');
  N.tips.push('Treat tokens: you get '+T.tokens+' planned treats a week. They never break your streak.');
  return N;
 }
@@ -217,7 +219,7 @@ window.LU_ctx=ctxOf;window.LU_candidates=candidates;window.LU_startW=startW;
 
 /* The coach plan built in chat (Gurgaon–Agra, 16 weeks). */
 window.LU_coachPlan=function(){
- const a={name:'',sex:'male',age:23,height:183,weight:86.5,goal:'fatloss',goalW:76.5,cond:['adhd'],safety:['none'],job:'desk',stepsNow:'5500',exp:'1',equip:'small',extras:['none'],days:'5',len:'45',focus:['core','arms','legs'],cardio:'5k',canRun:'0',runGoal:'25:00',diet:'veg',allergy:'',wake:'06:45',sleep:'23:00',work:['08:30','17:30'],when:'after',kitchen:'basic',fridge:'yes',prepDay:'0',weekend:'travel',struggle:['crave','friends','tired']};
+ const a={name:'',sex:'male',age:23,height:183,weight:86.5,goal:'fatloss',goalW:76.5,cond:['adhd'],safety:['none'],job:'desk',stepsNow:'5500',exp:'1',equip:['small'],extras:['none'],days:'5',len:'45',focus:['core','arms','legs'],cardio:['5k'],canRun:'0',runGoal:'25:00',diet:'veg',allergy:'',wake:'06:45',sleep:'23:00',work:['08:30','17:30'],when:'after',kitchen:'basic',fridge:'yes',prepDay:'0',weekend:['travel'],struggle:['crave','friends','tired']};
  const p=LU_generatePlan(a);
  Object.assign(p.targets,{kcal:2200,protein:140,fat:60,carbs:280,steps:8000,water:12,fiveK:1500});
  p.start='2026-12-21';

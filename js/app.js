@@ -60,11 +60,17 @@ const weekOf=s=>diff(s,P().start)<0?0:Math.floor(diff(s,P().start)/7)+1;
 function exInfo(it){if(it.cx)return{name:it.name,type:it.type||'r',step:it.step??2.5,cue:it.cue||'Your own exercise',pat:'custom',eq:''};const e=EXI[it.ex]||['?','Unknown exercise','n','core',1,'r',null,null,0,'',''];return{name:e[1],type:e[5],step:e[8]||2.5,cue:e[9],pat:e[3],eq:e[2]}}
 function cardioOf(){const w=P().workouts.CARDIO;return w&&LU_CARDIO[w.cardio]?LU_CARDIO[w.cardio]:null}
 function cardioSession(s,i){const C=cardioOf();if(!C)return null;const w=Math.max(1,weekOf(s));const b=C.blocks.find(x=>w<=x[0])||C.blocks[C.blocks.length-1];return b[1+Math.min(i,b.length-2)]}
-function dayQuests(s){if(!P())return[];const g=pd(s).getDay(),sc=P().sch[g]||{},L=[];
- if(sc.w&&P().workouts[sc.w])L.push({id:'w',name:'Workout: '+P().workouts[sc.w].name,xp:50,ic:'dumbbell'});
- if(sc.c!=null&&cardioOf())L.push({id:'c',name:'Cardio: '+cardioSession(s,sc.c),xp:50,ic:'run'});
- for(const q of P().quests||[])if((q.days||[]).includes(g))L.push({...q,name:q.id==='protein'?'Protein '+TG().protein+' g':q.id==='steps'?fmtN(TG().steps)+'+ steps':q.name});
+const CHALLENGES=[['20 push-ups anywhere (break them up)','dumbbell'],['Take the stairs every time today','steps'],['10-minute walk after dinner','steps'],['No sugar in your chai or coffee today','no'],['2 glasses of water before 11 am','drop'],['10 minutes of stretching before bed','moon'],['Add a fruit to every meal','bowl'],['1 minute of plank, in any number of sets','target'],['High-five 3 crew posts','users'],['Phone away for the first 30 min after waking','phone'],['Eat one meal without your phone','bowl'],['Hit 2,000 extra steps on top of your goal','steps'],['Cook or prep one healthy meal yourself','pot'],['30 squats while the kettle boils','dumbbell'],['5 minutes of slow breathing (4 in, 6 out)','smile'],['Try one new vegetable or dal today','bowl'],['Sit less: stand up every hour at work','bolt'],['Go to bed 15 minutes earlier','bed']];
+function dailyChallenge(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;const c=CHALLENGES[h%CHALLENGES.length];return{id:'dc',name:'Daily challenge: '+c[0],xp:20,ic:c[1],gold:1}}
+function dayQuests(s){if(!P())return[];const g=pd(s).getDay(),sc=P().sch[g]||{},L=[],train=!!(sc.w||sc.c!=null);
+ if(sc.w&&P().workouts[sc.w])L.push({id:'w',name:'Workout: '+P().workouts[sc.w].name,xp:50,ic:'dumbbell',auto:'Log your sets on Train'});
+ if(sc.c!=null&&cardioOf())L.push({id:'c',name:'Cardio: '+cardioSession(s,sc.c),xp:50,ic:'run',auto:'Log a run or activity on Train'});
+ const Q=P().quests||[];
+ for(const q of Q)if((q.days||[]).includes(g))L.push({...q,name:q.id==='protein'?'Protein '+TG().protein+' g':q.id==='steps'?fmtN(TG().steps)+'+ steps':q.id==='photo'?(train?'Photo proof: gym or workout':'Photo proof: your walk or a healthy meal'):q.name,ic:q.id==='photo'?'camera':q.ic});
+ if(!Q.some(q=>q.id==='photo'))L.push({id:'photo',name:train?'Photo proof: gym or workout':'Photo proof: your walk or a healthy meal',xp:20,ic:'camera'});
+ L.push(dailyChallenge(s));
  return L}
+const isPerfect=s=>{const d=S.days[s];if(!d)return false;const Q=dayQuests(s);return Q.length>0&&Q.every(q=>d.q&&d.q[q.id])&&mealsOf().every(m=>d.m&&d.m[m.id])};
 const mealsOf=()=>(P()&&P().meals)||[];
 const day=s=>S.days[s]||(S.days[s]={q:{},m:{},water:0,crav:0,slip:0,tok:0});
 const saveDay=s=>put('d:'+s);
@@ -73,7 +79,20 @@ function dayXp(s){const d=S.days[s];if(!d||!P())return 0;let x=0;
  for(const q of dayQuests(s))if(d.q&&d.q[q.id])x+=q.xp;
  for(const m of mealsOf())if(d.m&&d.m[m.id])x+=8;
  if((d.water||0)>=TG().water)x+=10;x+=15*Math.min(5,d.crav||0);if(d.w)x+=5;if(d.run&&d.run.km)x+=10;
- if(foodT(s).n>=3)x+=10;if(d.act&&d.act.length)x+=10;if(d.sl!=null||d.mood||d.note)x+=5;return x}
+ if(foodT(s).n>=3)x+=10;if(d.act&&d.act.length)x+=10;if(d.sl!=null||d.mood||d.note)x+=5;if(isPerfect(s))x+=25;return x}
+/* tick quests automatically from what was logged */
+function autoSync(s,quiet){if(!P())return[];const d=day(s),G=TG(),done=[],set=(id,ok,label,kind)=>{const o=kind==='m'?d.m:d.q;if(ok&&!o[id]){o[id]=true;done.push(label)}};
+ const g=pd(s).getDay(),sc=P().sch[g]||{},Q=dayQuests(s),has=id=>Q.some(q=>q.id===id);
+ if(sc.w&&P().workouts[sc.w]){const its=P().workouts[sc.w].items,logged=its.filter(it=>((S.lifts[it.ex]||{}).h||[]).some(x=>x.d===s)).length;set('w',its.length&&logged>=Math.min(3,its.length),'Workout','q')}
+ if(sc.c!=null)set('c',!!(d.run&&d.run.km)||(d.act||[]).reduce((a,x)=>a+(+x.min||0),0)>=20,'Cardio','q');
+ if(has('protein'))set('protein',foodT(s).p>=G.protein,'Protein','q');
+ if(has('steps'))set('steps',d.steps!=null&&d.steps>=G.steps,'Steps','q');
+ if(has('sleep'))set('sleep',d.sl!=null&&d.sl>=G.sleep-0.5,'Sleep','q');
+ set('photo',!!(d.photo||d.pht),'Photo proof','q');
+ const f=d.food||[];for(const m of mealsOf())set(m.id,f.some(x=>x.s===m.id&&!x.x),m.name,'m');
+ if(done.length&&!quiet){toast('Auto-completed: '+done.join(', '));}
+ return done}
+
 const allDates=()=>Object.keys(S.days).sort();
 const totalXp=()=>allDates().reduce((a,s)=>a+dayXp(s),0);
 const lvlAt=n=>150*n*(n-1)/2;
@@ -93,8 +112,9 @@ function pop(e,t){if(RM.matches||!e||e.clientX==null)return;const s=document.cre
 function confetti(){if(RM.matches)return;const c=$('fx'),x=c.getContext('2d'),W=c.width=innerWidth,H=c.height=innerHeight,C=['#ff6a1a','#2a55ff','#ffc21a','#0f8f55','#ff4a3d'];
  const Pt=Array.from({length:110},()=>({x:W/2,y:H*.35,vx:(Math.random()-.5)*12,vy:-Math.random()*12-4,r:Math.random()*6+3,c:C[Math.random()*5|0],a:Math.random()*6}));let t=0;
  (function f(){t++;x.clearRect(0,0,W,H);for(const p of Pt){p.vy+=.35;p.x+=p.vx;p.y+=p.vy;p.a+=.2;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()}if(t<90)requestAnimationFrame(f);else x.clearRect(0,0,W,H)})()}
-function modal(html,onOpen){const d=$('dlg');$('dlgBody').innerHTML=html;try{d.showModal()}catch(e){d.setAttribute('open','')}onOpen&&onOpen(d);return d}
-const closeModal=()=>$('dlg').close();
+function modal(html,onOpen){const d=$('dlg');$('dlgBody').innerHTML='<button class="dx" id="dlgX" aria-label="Close">×</button>'+html;$('dlgX').onclick=closeModal;try{d.showModal()}catch(e){d.setAttribute('open','')}onOpen&&onOpen(d);return d}
+function closeModal(){$('dlg').close()}
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))closeModal()});
 
 /* ================= screens ================= */
 function screen(id){for(const s of['auth','onb','sum','app'])$(s).hidden=s!==id;scrollTo(0,0)}
@@ -103,7 +123,7 @@ function screen(id){for(const s of['auth','onb','sum','app'])$(s).hidden=s!==id;
 let authMode='in';
 function renderAuth(msg){screen('auth');
  $('auth').innerHTML=`<div class="hero"><div class="logo">${ic('flame')}</div><h1>Level Up</h1><p>Train, eat well and compete with your crew.</p></div>
- <div class="wrap"><div class="card"><div class="row seg"><button class="pill ${authMode==='in'?'on':''}" data-am="in">Sign in</button><button class="pill ${authMode==='up'?'on':''}" data-am="up">Create account</button></div>
+ <div class="wrap narrow">${(CFG.providers||[]).length?`<div class="card">${(CFG.providers||[]).map(p=>`<button class="btn w oauth" data-oa="${esc(p)}">${p==='google'?'<span class="gl-g">G</span>':ic('user')} Continue with ${p==='google'?'Google':p==='github'?'GitHub':esc(p)}</button>`).join('')}${isIOS()&&isStandalone()?'<p class="mut">On an installed iPhone app, Google sign-in may open Safari. If it does, sign in with email here instead.</p>':''}</div><p class="mut center">or use email</p>`:''}<div class="card"><div class="row seg"><button class="pill ${authMode==='in'?'on':''}" data-am="in">Sign in</button><button class="pill ${authMode==='up'?'on':''}" data-am="up">Create account</button></div>
  <form id="authF"><label class="f" for="aE">Email</label><input id="aE" type="email" autocomplete="email" required>
  <label class="f" for="aP">Password (8+ characters)</label><input id="aP" type="password" minlength="8" autocomplete="${authMode==='in'?'current-password':'new-password'}" required>
  <button class="btn w" type="submit">${authMode==='in'?'Sign in':'Create account'}</button></form>
@@ -111,6 +131,7 @@ function renderAuth(msg){screen('auth');
  ${authMode==='in'?'<button class="link" id="aForgot">Forgot password?</button>':''}</div>
  <button class="link" id="aOff">Use without an account (no crew, saved on this phone only)</button></div>`;
  $('auth').querySelectorAll('[data-am]').forEach(b=>b.onclick=()=>{authMode=b.dataset.am;renderAuth()});
+ $('auth').querySelectorAll('[data-oa]').forEach(b=>b.onclick=async()=>{b.disabled=true;const{error}=await sb.auth.signInWithOAuth({provider:b.dataset.oa,options:{redirectTo:location.origin+location.pathname}});if(error){b.disabled=false;$('aMsg').textContent=error.message}});
  $('aOff').onclick=()=>{S.offline=true;saveLocal();afterAuth()};
  if($('aForgot'))$('aForgot').onclick=async()=>{const e=$('aE').value.trim();if(!e){$('aMsg').textContent='Type your email first.';return}const{error}=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});$('aMsg').textContent=error?error.message:'Check your email for a reset link.'};
  $('authF').onsubmit=async ev=>{ev.preventDefault();const e=$('aE').value.trim(),p=$('aP').value;$('aMsg').textContent='Please wait…';
@@ -124,6 +145,7 @@ let qi=0;
 const visibleQ=()=>LU_Q.filter(q=>!(q.skip&&q.skip(S.draft)));
 function renderOnb(){screen('onb');const L=visibleQ();qi=Math.max(0,Math.min(qi,L.length-1));const q=L[qi],a=S.draft;
  if(a[q.id]==null&&q.def)a[q.id]=q.def(a);
+ if(q.t==='multi'&&a[q.id]!=null&&!Array.isArray(a[q.id]))a[q.id]=[a[q.id]];
  const opts=typeof q.o==='function'?q.o(a):q.o;let body='';
  if(q.t==='choice')body=`<div class="opts">${opts.map(([v,l])=>`<button class="opt ${a[q.id]===v?'on':''}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
  else if(q.t==='multi')body=`<div class="opts">${opts.map(([v,l])=>`<button class="opt ${(a[q.id]||[]).includes(v)?'on':''}" data-mv="${esc(v)}">${ic((a[q.id]||[]).includes(v)?'check':'plus')} ${esc(l)}</button>`).join('')}</div>`;
@@ -184,7 +206,7 @@ function renderAll(){if($('app').hidden)return;renderHeader();renderTab()}
 /* ---------- header ---------- */
 let prevLvl=null;
 function renderHeader(){const x=totalXp(),n=level(x),a=lvlAt(n),b=lvlAt(n+1);
- if(prevLvl!=null&&n>prevLvl&&booted){confetti();toast('LEVEL UP! Level '+n+': '+rankOf(n));postEvent('level','reached level '+n+' ('+rankOf(n)+')')}prevLvl=n;
+ if(prevLvl!=null&&n>prevLvl&&booted){confetti();if(!$('dlg').open)modal(`<div class="lvup"><div class="lvbig">${n}</div><h2>Level up!</h2><p>You're now a <b>${esc(rankOf(n))}</b>.</p><p class="mut">${n<RANKS[RANKS.length-1][0]?'Next rank: '+esc((RANKS.find(r=>r[0]>n)||[0,''])[1])+' at level '+(RANKS.find(r=>r[0]>n)||[0])[0]:'Top rank. Legend.'}</p><button class="dbtn pri" onclick="this.closest('dialog').close()">Let's go</button></div>`);else toast('LEVEL UP! Level '+n);postEvent('level','reached level '+n+' ('+rankOf(n)+')')}prevLvl=n;
  $('lvN').textContent=n;$('rank').textContent=rankOf(n);$('xpFill').style.width=((x-a)/(b-a)*100)+'%';$('xpTxt').textContent=(x-a)+' / '+(b-a)+' XP to level '+(n+1);
  $('hStreak').textContent=streak();$('hLost').textContent=HIDE()?'–':Math.max(0,lostNow()).toFixed(1);
  const w=weekOf(today);$('hWeek').textContent='Wk '+w;
@@ -202,10 +224,15 @@ function installCard(){if(isStandalone()||S.installHidden)return'';const ios=isI
  return`<div class="card inst"><div class="sec">${ic('phone')}Install Level Up</div>${ios?`<p>In <b>Safari</b>, tap ${ic('share')} <b>Share</b>, then <b>Add to Home Screen</b>. Open it from the new icon to get reminders.</p>`:deferredPrompt?'<button class="btn w" id="instBtn">Install app</button>':`<p>In <b>Chrome</b>, tap <b>⋮</b> then <b>Install app</b> or <b>Add to Home screen</b>.</p>`}<button class="link" id="instHide">Hide this</button></div>`}
 function renderToday(){const P_=P();
  $('p-today').innerHTML=`${installCard()}<div class="dnav"><button id="dPrev" aria-label="Previous day">‹</button><div><h2 id="dTitle"></h2><div class="mut center" id="dSub"></div></div><button id="dNext" aria-label="Next day">›</button></div>
+ <div class="tgrid"><div class="tcol">
  <div class="card"><div class="week" id="week"></div><div class="xpc"><div class="ringw"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="rb" cx="60" cy="60" r="50"/><circle class="ra" id="xpArc" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/></svg><div class="ringin"><div><b id="dayXp">0</b><span>/ 100 XP</span></div></div></div>
  <div class="mac"><div id="dayWin" class="win"></div>${HIDE()?'<div class="mut">Regular meals, movement and sleep win the day.</div>':`<div><div class="mut">${ic('bolt')}<span id="tKcalT"></span></div><div class="bar"><i id="tKcal"></i></div></div><div><div class="mut">${ic('bowl')}<span id="tProtT"></span></div><div class="bar"><i id="tProt"></i></div></div>`}</div></div></div>
  <div class="card"><div class="sec">${ic('star')}Quests</div><div id="quests"></div></div>
  <div class="card"><div class="sec">${ic('bowl')}Meals on plan</div><div id="meals"></div></div>
+ </div><div class="tcol">
+ <div class="card photo"><div class="sec">${ic('camera')}Photo proof <span class="xp" style="margin-left:auto">+20</span></div><div id="phBox"></div>
+  <label class="btn w phbtn" for="phIn">${ic('camera')} <span id="phLbl">Take or upload a photo</span></label><input id="phIn" type="file" accept="image/*" capture="environment" hidden>
+  ${crew?'<label class="chk"><input type="checkbox" id="phShare" checked> Share with my crew</label>':''}</div>
  <div class="card"><div class="sec bl">${ic('drop')}Water</div><div class="wtop"><button class="wbtn m" id="wMinus" aria-label="Remove a glass">−</button><div class="wbig"><b id="wCount"></b><span class="mut" id="waterTxt"></span></div><button class="wbtn" id="wPlus" aria-label="Add a glass">+</button></div><div class="water" id="water"></div></div>
  <button class="sos" id="sosBtn">${ic('shield')} Craving SOS</button>
  <div class="card"><div class="row sb"><div><div class="sec">${ic('shield')}Cravings beaten</div><div class="big" id="cravN">0</div></div><div><div class="sec">${ic('coin')}Treat tokens</div><div class="row" id="coins"></div></div></div><div class="mut">A treat token is a planned treat. It never breaks your streak.</div></div>
@@ -216,21 +243,23 @@ function renderToday(){const P_=P();
   ${HIDE()?'':`<div><label class="f" for="waistIn">${ic('tape')} Waist (cm)</label><input id="waistIn" type="number" inputmode="decimal" step="0.5"></div>`}</div>
   ${P_.sex==='female'?`<label class="chk"><input type="checkbox" id="perIn"> On my period today <span class="mut">(explains water-weight jumps)</span></label>`:''}
   <label class="f">${ic('smile')} Mood</label><div class="scale" id="mood"></div><label class="f">${ic('bolt')} Energy</label><div class="scale" id="energy"></div>
-  <label class="f" for="noteIn">Notes</label><textarea id="noteIn" maxlength="600" placeholder="What helped? What got in the way?"></textarea><button class="btn w" id="logSave">Save daily log</button></div>`;
+  <label class="f" for="noteIn">Notes</label><textarea id="noteIn" maxlength="600" placeholder="What helped? What got in the way?"></textarea><button class="btn w" id="logSave">Save daily log</button></div>
+ </div></div>`;
  fillToday();bindToday()}
 function fillToday(){const d=day(cur);
  $('dTitle').textContent=dayLbl(cur);$('dSub').textContent=pd(cur).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' · Week '+weekOf(cur);$('dNext').disabled=cur>=today;
- const qh=(list,obj,key)=>list.map(q=>`<button class="q${obj[q.id]?' done':''}" data-k="${key}" data-id="${esc(q.id)}" aria-pressed="${!!obj[q.id]}"><span class="box"></span><span class="qi">${ic(q.ic||'star')}</span><span class="t">${esc(q.name)}</span><span class="xp">+${q.xp}</span></button>`).join('');
+ const qh=(list,obj,key)=>list.map(q=>`<button class="q${obj[q.id]?' done':''}${q.gold?' gold':''}" data-k="${key}" data-id="${esc(q.id)}" aria-pressed="${!!obj[q.id]}"><span class="box"></span><span class="qi">${ic(q.ic||'star')}</span><span class="t">${esc(q.name)}${q.auto&&!obj[q.id]?`<small>${esc(q.auto)}</small>`:''}</span><span class="xp">+${q.xp}</span></button>`).join('');
  const DQ=dayQuests(cur);$('quests').innerHTML=DQ.length?qh(DQ,d.q,'q'):'<div class="mut">Rest day. Light walk and stretch.</div>';
  $('meals').innerHTML=qh(mealsOf().map(m=>({id:m.id,name:m.name+(HIDE()?'':' · ~'+m.k+' kcal'),xp:8,ic:'bowl'})),d.m,'m');
  const W=+TG().water;$('water').innerHTML=Array.from({length:W},(_,i)=>`<button class="gl" data-wi="${i}" aria-label="Glass ${i+1}"><svg viewBox="0 0 24 30"><path class="gf" d="M4.2 9h15.6l-1.6 18.2a1 1 0 0 1-1 .8H6.8a1 1 0 0 1-1-.8z"/><path class="go" d="M3 2h18l-2 25.3a1 1 0 0 1-1 .7H6a1 1 0 0 1-1-.7z"/></svg></button>`).join('');waterUI();
  $('cravN').textContent=d.crav||0;const used=tokensUsed(cur),Tk=+TG().tokens;$('coins').innerHTML=Array.from({length:Tk},(_,i)=>`<span class="coin${i<used?' used':''}">T</span>`).join('')+(used>Tk?`<span class="mut">+${used-Tk}</span>`:'');
- const fill=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e&&!dirty.has(id))e.value=v??''};fill('wIn',d.w);fill('stIn',d.steps);fill('slIn',d.sl);fill('waistIn',d.waist);fill('noteIn',d.note);if($('perIn'))$('perIn').checked=!!d.per;
+ phUI();const fill=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e&&!dirty.has(id))e.value=v??''};fill('wIn',d.w);fill('stIn',d.steps);fill('slIn',d.sl);fill('waistIn',d.waist);fill('noteIn',d.note);if($('perIn'))$('perIn').checked=!!d.per;
  for(const k of['mood','energy'])$(k).innerHTML=[1,2,3,4,5].map(n=>`<button data-sc="${k}" data-v="${n}" class="${d[k]===n?'on':''}" aria-label="${k} ${n} of 5">${n}</button>`).join('');
  todayStats()}
 function todayStats(){if(tab!=='today'||!$('dayXp'))return renderHeader();const qx=dayXp(cur),prev=lastXp[cur];lastXp[cur]=qx;$('dayXp').textContent=qx;
  const a=$('xpArc');a.style.strokeDashoffset=314.16*(1-Math.min(1,qx/100));a.classList.toggle('won',qx>=100);
- $('dayWin').innerHTML=qx>=100?ic('flame')+' Day won!':esc((100-qx)+' XP to win the day');$('dayWin').classList.toggle('ok',qx>=100);
+ $('dayWin').innerHTML=isPerfect(cur)?ic('crown')+' PERFECT DAY! +25 bonus':qx>=100?ic('flame')+' Day won! Go for a perfect day':esc((100-qx)+' XP to win the day');$('dayWin').classList.toggle('ok',qx>=100);
+ if(prev!=null&&prev<qx&&isPerfect(cur)&&!(day(cur).ev||{}).perfect){const d=day(cur);d.ev={...(d.ev||{}),perfect:1};confetti();toast('PERFECT DAY! +25 bonus XP');if(cur===today)postEvent('perfect','had a PERFECT DAY')}
  if(prev!=null&&prev<100&&qx>=100){confetti();toast('Day won! Streak +1');const d=day(cur);if(cur===today&&!(d.ev||{}).won){d.ev={...(d.ev||{}),won:1};postEvent('won','won the day ('+qx+' XP)')}}
  if(!HIDE()){const ft=foodT(cur);$('tKcalT').textContent='Calories '+ft.k+' / '+TG().kcal;$('tProtT').textContent='Protein '+Math.round(ft.p)+' / '+TG().protein+' g';setBar($('tKcal'),ft.k,TG().kcal,true);setBar($('tProt'),ft.p,TG().protein)}
  const m=monday(cur),L=['M','T','W','T','F','S','S'];
@@ -241,13 +270,13 @@ function setWater(n,e){const d=day(cur),was=d.water||0,W=+TG().water;n=Math.max(
 function bindToday(){
  $('dPrev').onclick=()=>{cur=addD(cur,-1);dirty.clear();fillToday()};$('dNext').onclick=()=>{if(cur<today){cur=addD(cur,1);dirty.clear();fillToday()}};
  $('wPlus').onclick=e=>setWater((day(cur).water||0)+1,e);$('wMinus').onclick=e=>setWater((day(cur).water||0)-1,e);
- $('sosBtn').onclick=openSOS;
+ $('sosBtn').onclick=openSOS;$('phIn').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)savePhoto(f)};
  if($('instHide'))$('instHide').onclick=()=>{S.installHidden=true;saveLocal();renderToday()};
  if($('instBtn'))$('instBtn').onclick=async()=>{deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;renderToday()};
  $('logSave').onclick=()=>{const d=day(cur),w=$('wIn')?num($('wIn').value):d.w,st=num($('stIn').value),sl=num($('slIn').value),wa=$('waistIn')?num($('waistIn').value):d.waist;
   if(w!=null&&!(w>25&&w<300)){toast('Weight looks off (kg)');return}
   d.w=w!=null?Math.round(w*10)/10:null;d.steps=st;d.sl=sl;d.waist=wa;d.note=$('noteIn').value.slice(0,600);if($('perIn'))d.per=$('perIn').checked;
-  if(st!=null&&st>=TG().steps)d.q.steps=true;saveDay(cur);dirty.clear();document.activeElement.blur();toast('Daily log saved');fillToday()}}
+  autoSync(cur);saveDay(cur);dirty.clear();document.activeElement.blur();toast('Daily log saved');fillToday()}}
 document.addEventListener('click',e=>{
  const q=e.target.closest('#p-today .q');if(q){const d=day(cur),o=q.dataset.k==='q'?d.q:d.m,id=q.dataset.id;o[id]=!o[id];q.classList.toggle('done',o[id]);q.setAttribute('aria-pressed',o[id]);
   if(o[id]){pop(e,q.querySelector('.xp').textContent+' XP');const b=q.querySelector('.box');b.classList.add('bump');setTimeout(()=>b.classList.remove('bump'),320);
@@ -256,6 +285,12 @@ document.addEventListener('click',e=>{
  const gl=e.target.closest('.gl');if(gl){const i=+gl.dataset.wi,cw=day(cur).water||0;setWater(cw===i+1?i:i+1,e);return}
  const sc=e.target.closest('[data-sc]');if(sc){const d=day(cur),k=sc.dataset.sc,v=+sc.dataset.v;d[k]=d[k]===v?null:v;[...$(k).children].forEach(b=>b.classList.toggle('on',+b.dataset.v===d[k]));todayStats();saveDay(cur);return}
  const g=e.target.closest('[data-go]');if(g&&!g.disabled){cur=g.dataset.go;dirty.clear();if(tab!=='today')show('today');else fillToday()}});
+function phUI(){const d=day(cur),b=$('phBox');if(!b)return;b.innerHTML=d.pht?`<img class="phimg" src="${/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.pht)?d.pht:''}" alt="Your photo for ${esc(cur)}">`:'<p class="mut">Snap your gym, run, walk or healthy plate. Proof beats promises.</p>';$('phLbl').textContent=d.pht?'Replace photo':'Take or upload a photo'}
+function shrink(file,max,q){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file);img.onload=()=>{const r=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*r);c.height=Math.round(img.height*r);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res({blob:b,url:c.toDataURL('image/jpeg',q)}):rej(new Error('Could not read photo')),'image/jpeg',q)};img.onerror=()=>rej(new Error('Could not read that image'));img.src=u})}
+async function savePhoto(file){const s=cur,d=day(s);try{toast('Saving photo…');const th=await shrink(file,320,0.6);d.pht=th.url;phUI();
+ if(sb&&me.uid){const full=await shrink(file,1080,0.75),path=me.uid+'/'+s+'-'+uid()+'.jpg';const{error}=await sb.storage.from('proof').upload(path,full.blob,{contentType:'image/jpeg',upsert:false});if(error)throw error;d.photo=path;
+  if(crew&&$('phShare')&&$('phShare').checked)postEvent('photo',s===today?'posted today\'s proof':'posted proof for '+s,path)}
+ autoSync(s);saveDay(s);pop({clientX:innerWidth/2,clientY:innerHeight/2},'+20 XP');toast('Photo saved! Quest complete');fillToday()}catch(e){saveDay(s);toast('Photo kept on this phone. Upload failed: '+(e.message||e))}}
 function openSOS(){let int=null;const d=modal(`<h2>Craving SOS</h2><ol class="steps"><li><b>Name it.</b> Hungry, bored, tired or stressed?</li><li><b>Wait 10 minutes.</b> Water or chai, a walk, text someone.</li><li><b>Still want it?</b> Have a swap or spend a treat token on a normal portion.</li></ol>
  <div class="timer" id="tmr">10:00</div><button class="dbtn" id="tStart">Start the 10-minute timer</button><button class="dbtn pri" id="tBeat">I beat it! +15 XP</button><button class="dbtn" id="tToken">Spend a treat token (planned)</button><button class="dbtn" id="tSlip">I slipped. Log it, no shame</button><button class="dbtn" id="tClose">Close</button>`);
  const end=()=>{clearInterval(int);closeModal()};
@@ -268,31 +303,47 @@ function openSOS(){let int=null;const d=modal(`<h2>Craving SOS</h2><ol class="st
 /* ---------- food ---------- */
 let slot=null;
 const dietFoods=()=>{const dt=P().diet,ex={veg:'em',egg:'m',nonveg:'',vegan:'dem',jain:'emr'}[dt]??'m';return LU_FOODS.filter(f=>![...ex].some(c=>f[3].includes(c)))};
+let portion=1,lastAdded=null;
 function renderFood(){const H=HIDE(),ML=mealsOf();slot=slot||(()=>{const h=new Date().getHours();return h<11?'b':h<15?'l':h<18?'s':h<21?'d':'n'})();if(!ML.find(m=>m.id===slot))slot=ML[0]&&ML[0].id;
- const sm=ML.find(m=>m.id===slot);const f=(S.days[cur]&&S.days[cur].food)||[];const ft=foodT(cur);const favs=(P().favs||[]);
+ const sm=ML.find(m=>m.id===slot);const f=(S.days[cur]&&S.days[cur].food)||[];const ft=foodT(cur);
+ const logged=f.length?[...f].reverse().map(x=>{const mn=(ML.find(m=>m.id===x.s)||{name:'Other'}).name;return`<div class="fe ${x.id===lastAdded?'new':''}"><span class="n">${esc(x.n)}${x.x?' <span class="tag">treat</span>':''}<br><span class="mut">${esc(mn)}</span></span><span class="k">${+x.k} kcal<br>${+x.p} g</span><button class="x" data-fdel="${esc(x.id)}" aria-label="Remove ${esc(x.n)}">×</button></div>`}).join(''):'<div class="mut">Nothing logged yet. Tap a food below to add it.</div>';
  $('p-food').innerHTML=`<div class="dnav"><button class="fdp" aria-label="Previous day">‹</button><h2>${esc(dayLbl(cur))}</h2><button class="fdn" aria-label="Next day" ${cur>=today?'disabled':''}>›</button></div>
- ${H?'':`<div class="card"><div class="g2"><div><div class="sec">${ic('bolt')}Calories</div><div class="big">${ft.k}</div><div class="mut">of ${TG().kcal} · ${Math.max(0,TG().kcal-ft.k)} left</div><div class="bar"><i id="fKb"></i></div></div><div><div class="sec">${ic('bowl')}Protein</div><div class="big">${Math.round(ft.p)}</div><div class="mut">of ${TG().protein} g · ${Math.max(0,Math.round(TG().protein-ft.p))} g left</div><div class="bar"><i id="fPb"></i></div></div></div><div class="mut">Log 3+ foods for +10 XP. Hitting protein ticks the protein quest.</div></div>`}
- <div class="card"><div class="slots">${ML.map(m=>`<button class="pill ${m.id===slot?'on':''}" data-slot="${m.id}">${esc(m.name)}</button>`).join('')}</div>
-  ${sm?`<div class="sec" style="margin-top:12px">${ic('star')}Ideas for ${esc(sm.name)}${H?'':` · aim ~${sm.k} kcal, ${sm.p} g protein`}</div><ul class="ideas">${sm.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ul>`:''}</div>
+ <div class="tgrid"><div class="tcol">
+ ${H?'':`<div class="card"><div class="g2"><div><div class="sec">${ic('bolt')}Calories</div><div class="big">${ft.k}</div><div class="mut">of ${TG().kcal} · ${Math.max(0,TG().kcal-ft.k)} left</div><div class="bar"><i id="fKb"></i></div></div><div><div class="sec">${ic('bowl')}Protein</div><div class="big">${Math.round(ft.p)}</div><div class="mut">of ${TG().protein} g · ${Math.max(0,Math.round(TG().protein-ft.p))} g left</div><div class="bar"><i id="fPb"></i></div></div></div>
+  <div class="sec" style="margin-top:14px">${ic('list')}Today's log · ${f.length} item${f.length===1?'':'s'}</div><div id="fList">${logged}</div></div>`}
+ ${sm?`<div class="card"><div class="sec">${ic('star')}Ideas for ${esc(sm.name)}${H?'':` · aim ~${sm.k} kcal, ${sm.p} g protein`}</div><ul class="ideas">${sm.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ul></div>`:''}
+ </div><div class="tcol">
  ${H?`<div class="card mut">Food numbers are hidden in your plan. Use the Meals on plan checklist on Today.</div>`:`<div class="card"><div class="sec">${ic('plus')}Add food</div>
+  <label class="f">Meal</label><div class="slots">${ML.map(m=>`<button class="pill ${m.id===slot?'on':''}" data-slot="${m.id}">${esc(m.name)}</button>`).join('')}</div>
+  <label class="f">Portion</label><div class="slots">${[[0.5,'½'],[1,'1×'],[1.5,'1½'],[2,'2×'],[3,'3×']].map(([v,l])=>`<button class="pill ${portion===v?'on':''}" data-por="${v}">${l}</button>`).join('')}</div>
+  <label class="f" for="fSearch">Tap to add</label><input id="fSearch" placeholder="Search foods" type="search"><div class="chips" id="quick"></div>
+  <details class="manual"><summary><b>Add something else</b></summary>
   <label class="f" for="fN">Food</label><input id="fN" placeholder="e.g. Paneer tikka (6 pcs)" maxlength="60">
   <div class="g2"><div><label class="f" for="fKc">kcal</label><input id="fKc" type="number" inputmode="numeric"></div><div><label class="f" for="fPr">Protein (g)</label><input id="fPr" type="number" inputmode="decimal" step="0.5"></div></div>
-  <div class="row" style="margin-top:10px"><button class="btn" id="fAdd" style="flex:1">Add</button><button class="pill" id="fFav">Add + save as favourite</button></div>
-  <label class="f" for="fSearch">Quick add (tap)</label><input id="fSearch" placeholder="Search foods" type="search"><div class="chips" id="quick"></div></div>
-  <div class="card"><div class="sec">${ic('list')}Logged</div>${f.length?ML.concat([{id:'o',name:'Other'}]).map(m=>{const it=f.filter(x=>(x.s||'o')===m.id||(m.id==='o'&&!ML.find(y=>y.id===x.s)));return it.length?`<div class="mut b">${esc(m.name)}</div>`+it.map(x=>`<div class="fe"><span class="n">${esc(x.n)}</span><span class="k">${+x.k} kcal<br>${+x.p} g</span><button class="x" data-fdel="${esc(x.id)}" aria-label="Remove ${esc(x.n)}">×</button></div>`).join(''):''}).join(''):'<div class="mut">Nothing logged yet.</div>'}</div>`}`;
- if(!H){setBar($('fKb'),ft.k,TG().kcal,true);setBar($('fPb'),ft.p,TG().protein);quickList('')}
- $('p-food').querySelector('.fdp').onclick=()=>{cur=addD(cur,-1);renderFood()};$('p-food').querySelector('.fdn').onclick=()=>{if(cur<today){cur=addD(cur,1);renderFood()}};
+  <label class="chk"><input type="checkbox" id="fJunk"> This is junk / a treat</label>
+  <div class="row" style="margin-top:10px"><button class="btn" id="fAdd" style="flex:1">Add</button><button class="pill" id="fFav">Add + save as favourite</button></div></details></div>`}
+ </div></div>`;
+ if(!H){setBar($('fKb'),ft.k,TG().kcal,true);setBar($('fPb'),ft.p,TG().protein);quickList($('fSearch').value)}
+ $('p-food').querySelector('.fdp').onclick=()=>{cur=addD(cur,-1);lastAdded=null;renderFood()};$('p-food').querySelector('.fdn').onclick=()=>{if(cur<today){cur=addD(cur,1);lastAdded=null;renderFood()}};
  if(!H){$('fSearch').oninput=e=>quickList(e.target.value);
-  const read=()=>{const n=$('fN').value.trim(),k=num($('fKc').value),p=num($('fPr').value)??0;if(!n||k==null||k<0){toast('Enter food name and kcal');return null}return[n,k,p]};
+  const read=()=>{const n=$('fN').value.trim(),k=num($('fKc').value),p=num($('fPr').value)??0;if(!n||k==null||k<0){toast('Enter food name and kcal');return null}return[n,k,p,$('fJunk').checked]};
   $('fAdd').onclick=()=>{const x=read();if(x)addFood(...x)};
-  $('fFav').onclick=()=>{const x=read();if(!x)return;P().favs=[[x[0],x[1],x[2],'*'],...(P().favs||[]).filter(f=>f[0]!==x[0])].slice(0,40);put('plan');addFood(...x)}}}
+  $('fFav').onclick=()=>{const x=read();if(!x)return;P().favs=[[x[0],x[1],x[2],x[3]?'*x':'*'],...(P().favs||[]).filter(f=>f[0]!==x[0])].slice(0,40);put('plan');addFood(...x)}}}
 function quickList(q){const favs=(P().favs||[]),L=[...favs,...dietFoods()].filter(f=>!q||f[0].toLowerCase().includes(q.toLowerCase())).slice(0,q?40:30);
- $('quick').innerHTML=L.map(f=>`<button class="chip" data-qf="${esc(f[0])}" data-k="${f[1]}" data-p="${f[2]}">${f[3]==='*'?'★ ':''}${esc(f[0])} <small>${f[1]} kcal · ${f[2]} g</small></button>`).join('')||'<span class="mut">No match. Add it above.</span>'}
-function addFood(n,k,p){const d=day(cur);d.food=d.food||[];d.food.push({id:uid(),s:slot,n:String(n).slice(0,60),k:Math.round(k),p:Math.round(p*10)/10});
- if(foodT(cur).p>=TG().protein&&!d.q.protein&&(P().quests||[]).some(q=>q.id==='protein')){d.q.protein=true;toast('Protein goal hit! +30 XP')}else toast('Added: '+n);saveDay(cur);renderHeader();renderFood()}
+ $('quick').innerHTML=L.map(f=>`<button class="chip ${String(f[3]).includes('x')?'junk':''}" data-qf="${esc(f[0])}" data-k="${f[1]}" data-p="${f[2]}" data-j="${String(f[3]).includes('x')?1:0}">${String(f[3]).startsWith('*')?'★ ':''}${esc(f[0])} <small>${Math.round(f[1]*portion)} kcal · ${Math.round(f[2]*portion*10)/10} g</small></button>`).join('')||'<span class="mut">No match. Use "Add something else".</span>'}
+function addFood(n,k,p,junk,ev){const d=day(cur);d.food=d.food||[];const mult=portion,id=uid();
+ const name=(mult!==1?(mult===0.5?'½ ':mult+'× '):'')+String(n).slice(0,56);
+ d.food.push({id,s:slot,n:name,k:Math.round(k*mult),p:Math.round(p*mult*10)/10,x:junk?1:0});lastAdded=id;
+ if(ev)pop(ev,'+'+Math.round(p*mult)+' g');
+ autoSync(cur);saveDay(cur);renderHeader();renderFood();toast('Added: '+name);
+ if(junk&&!d.q._jask){junkAsk(name)}}
+function junkAsk(name){modal(`<h2>Treat time?</h2><p>You logged <b>${esc(name)}</b>. Was this a planned treat?</p><button class="dbtn pri" id="jTok">Yes, spend a treat token ${ic('coin')}</button><button class="dbtn" id="jSlip">No, it was a slip</button><p class="mut">Tokens keep your "No unplanned junk" quest. A slip is fine too: never miss twice.</p>`);
+ $('jTok').onclick=()=>{const d=day(cur);d.tok=(d.tok||0)+1;saveDay(cur);closeModal();toast(tokensUsed(cur)>TG().tokens?'Extra token used. Back on track next meal.':'Token spent. Enjoy it!');renderAll()};
+ $('jSlip').onclick=()=>{const d=day(cur);d.slip=(d.slip||0)+1;d.q.nojunk=false;saveDay(cur);closeModal();toast('Logged honestly. Next meal on plan!');renderAll()}}
+document.addEventListener('click',e=>{const pr=e.target.closest('[data-por]');if(pr){portion=+pr.dataset.por;renderFood()}});
 document.addEventListener('click',e=>{const s=e.target.closest('[data-slot]');if(s){slot=s.dataset.slot;renderFood();return}
- const q=e.target.closest('[data-qf]');if(q){addFood(q.dataset.qf,+q.dataset.k,+q.dataset.p);return}
- const del=e.target.closest('[data-fdel]');if(del){const d=day(cur);d.food=(d.food||[]).filter(x=>x.id!==del.dataset.fdel);saveDay(cur);renderHeader();renderFood()}});
+ const q=e.target.closest('[data-qf]');if(q){addFood(q.dataset.qf,+q.dataset.k,+q.dataset.p,q.dataset.j==='1',e);return}
+ const del=e.target.closest('[data-fdel]');if(del){const d=day(cur);d.food=(d.food||[]).filter(x=>x.id!==del.dataset.fdel);saveDay(cur);renderHeader();renderFood();toast('Removed')}});
 
 /* ---------- train ---------- */
 let wTab=null,editEx=null;
@@ -310,9 +361,9 @@ function renderTrain(){const W=P().workouts;wTab=wTab&&(W[wTab]||wTab==='ACT')?w
  if(wTab==='CARDIO'){const wk=Math.max(1,weekOf(today)),C=cardioOf(),b=C.blocks.find(x=>wk<=x[0])||C.blocks[C.blocks.length-1],cd=WEEK.filter(d=>(P().sch[d]||{}).c!=null);const r=day(today).run||{};
   B.innerHTML=`<div class="card"><div class="sec">${ic('run')}${esc(C.name)} · week ${wk}</div>${cd.map((d,i)=>`<div class="runplan"><b>${DN[d]}:</b> ${esc(b[1+Math.min(i,b.length-2)])}</div>`).join('')||'<p class="mut">No cardio days set. Add them in Me → Plan → Weekly schedule.</p>'}<p class="mut">Warm up with a 5-minute brisk walk and cool down with another. Poor air quality (AQI 200+) or pain? Do it indoors or low-impact.</p></div>
   <div class="card"><div class="sec">${ic('plus')}Log today's run or cardio</div><div class="g2"><div><label class="f" for="rKm">Distance (km)</label><input id="rKm" type="number" inputmode="decimal" step="0.1" value="${r.km||''}"></div><div><label class="f" for="rT">Time (mm:ss)</label><input id="rT" inputmode="numeric" placeholder="28:30" value="${r.sec?mmss(r.sec):''}"></div></div><button class="btn w" id="rSave">Save</button><div class="hist">${allDates().filter(s=>S.days[s].run&&S.days[s].run.km).slice(-8).reverse().map(s=>{const x=S.days[s].run;return esc(s)+': '+x.km+' km in '+mmss(x.sec)+' ('+mmss(x.sec/x.km)+'/km)'}).join('<br>')||'No runs yet.'}</div></div>`;
-  $('rSave').onclick=()=>{const km=num($('rKm').value),p=$('rT').value.trim().split(':').map(Number),sec=p.length===2?p[0]*60+p[1]:p[0]*60;if(!(km>0)||!(sec>0)){toast('Enter km and mm:ss');return}const d=day(today);const first=!d.run;d.run={km,sec};saveDay(today);toast('Logged! '+mmss(sec/km)+'/km');if(first&&km>=4.95)postEvent('run','ran 5K in '+mmss(sec*5/km));renderAll()};return}
+  $('rSave').onclick=()=>{const km=num($('rKm').value),p=$('rT').value.trim().split(':').map(Number),sec=p.length===2?p[0]*60+p[1]:p[0]*60;if(!(km>0)||!(sec>0)){toast('Enter km and mm:ss');return}const d=day(today);const first=!d.run;d.run={km,sec};if(autoSync(today).includes('Cardio'))postEvent('cardio','logged a '+km+' km run');saveDay(today);toast('Logged! '+mmss(sec/km)+'/km');if(first&&km>=4.95)postEvent('run','ran 5K in '+mmss(sec*5/km));renderAll()};return}
  if(wTab==='ACT'){const a=day(today).act||[];B.innerHTML=`<div class="card"><div class="sec">${ic('bolt')}Other activity today</div><p class="mut">Badminton, cricket, cycling, yoga, a long walk. +10 XP.</p><div class="g2"><div><label class="f" for="aN">Activity</label><input id="aN" maxlength="40"></div><div><label class="f" for="aM">Minutes</label><input id="aM" type="number" inputmode="numeric"></div></div><button class="btn w" id="aAdd">Add</button>${a.map(x=>`<div class="fe"><span class="n">${esc(x.n)}</span><span class="k">${+x.min} min</span><button class="x" data-adel="${esc(x.id)}" aria-label="Remove">×</button></div>`).join('')}</div>`;
-  $('aAdd').onclick=()=>{const n=$('aN').value.trim(),m=num($('aM').value);if(!n||!(m>0)){toast('Enter activity and minutes');return}const d=day(today);d.act=d.act||[];d.act.push({id:uid(),n:n.slice(0,40),min:Math.round(m)});saveDay(today);toast('Activity logged');renderAll()};return}
+  $('aAdd').onclick=()=>{const n=$('aN').value.trim(),m=num($('aM').value);if(!n||!(m>0)){toast('Enter activity and minutes');return}const d=day(today);d.act=d.act||[];d.act.push({id:uid(),n:n.slice(0,40),min:Math.round(m)});autoSync(today);saveDay(today);toast('Activity logged');renderAll()};return}
  const w=W[wTab];
  B.innerHTML=`<div class="card"><div class="row sb"><input class="title" id="wName" value="${esc(w.name)}" aria-label="Workout name" maxlength="40"><button class="x" id="wDel" aria-label="Delete workout">${ic('trash')}</button></div>
   <div class="mut"><b>Warm-up (8 min):</b> 2 min marching or skipping, 10 squats, 10 hip hinges, 10 arm circles each way, then 2 light sets of your first exercise.</div><div class="mut"><b>Rule:</b> stop each set with 2 reps left in the tank. Rest 2 min on big lifts, 60-90 s on the rest.${nSets({sets:3})<3?' <b>First 2 weeks: 2 sets.</b>':''}</div></div>
@@ -340,7 +391,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('#p-train'))return;co
  const sw=e.target.closest('[data-swap]');if(sw){openPicker(wTab,+sw.dataset.swap);return}
  const rm=e.target.closest('[data-rm]');if(rm){w.items.splice(+rm.dataset.rm,1);put('plan');renderTrain();return}
  const sv=e.target.closest('[data-save]');if(sv){const c=sv.closest('.ex'),it=w.items[+sv.dataset.save],wi=c.querySelector('[data-f=w]'),wt=wi?num(wi.value):null,r=[...c.querySelectorAll('[data-f=r]')].map(i=>parseInt(i.value)).filter(n=>n>0);
-  if(!r.length){toast('Enter your reps');return}const L=S.lifts[it.ex]||(S.lifts[it.ex]={h:[]});L.h=L.h.filter(x=>x.d!==today);L.h.push({d:today,w:wi?(wt??0):null,r});if(L.h.length>150)L.h=L.h.slice(-150);put('l:'+it.ex);
+  if(!r.length){toast('Enter your reps');return}const L=S.lifts[it.ex]||(S.lifts[it.ex]={h:[]});L.h=L.h.filter(x=>x.d!==today);L.h.push({d:today,w:wi?(wt??0):null,r});if(L.h.length>150)L.h=L.h.slice(-150);put('l:'+it.ex);{const dn=autoSync(today);saveDay(today);if(dn.includes('Workout')){const dd=day(today);dd.ev=dd.ev||{};if(!dd.ev.w){dd.ev.w=1;postEvent('workout','finished '+w.name)}}}
   const top=+String(it.reps).split('-').pop();const best=Math.max(0,...L.h.slice(0,-1).map(x=>x.w||0));if(wt&&wt>best&&L.h.length>1)postEvent('pr','hit a new best on '+exInfo(it).name+': '+wt+' kg');
   toast(r.every(x=>x>=top)?'All sets at the top. Weight goes up next time!':'Saved. Beat it next session.');renderTrain()}});
 function openPicker(wk,swapI){const ctx=LU_ctx(P().answers||{}),orig=swapI!=null?exInfo(P().workouts[wk].items[swapI]):null;let pat=orig&&orig.pat!=='custom'?orig.pat:'all',mine=true,q='';
@@ -357,6 +408,7 @@ function openPicker(wk,swapI){const ctx=LU_ctx(P().answers||{}),orig=swapI!=null
 async function loadCrew(){if(!sb||!crew)return;const ms=monday(today);
  const[sc,ev]=await Promise.all([sb.from('scores').select('*').eq('crew_id',crew.id),sb.from('events').select('*').eq('crew_id',crew.id).order('created_at',{ascending:false}).limit(40)]);
  crewData.scores=sc.data||[];crewData.events=ev.data||[];
+ const paths=crewData.events.filter(e=>e.photo).map(e=>e.photo);crewData.urls={};if(paths.length){try{const{data}=await sb.storage.from('proof').createSignedUrls(paths,3600);(data||[]).forEach(x=>{if(x.signedUrl&&/^https:\/\//.test(x.signedUrl))crewData.urls[x.path]=x.signedUrl})}catch(e){}}
  if(crewData.events.length){const{data}=await sb.from('cheers').select('event_id,user_id').in('event_id',crewData.events.map(e=>e.id));crewData.cheers=data||[]}else crewData.cheers=[];
  renderHeader();if(tab==='crew')renderCrew()}
 function subscribeCrew(){if(!sb||!crew)return;if(rt)sb.removeChannel(rt);let t;const again=()=>{clearTimeout(t);t=setTimeout(loadCrew,500)};
@@ -366,22 +418,22 @@ let scoreT;function queueScore(){if(!sb||!me.uid||!P())return;clearTimeout(score
 async function pushScore(){const ms=monday(today),x=totalXp();let won=0,wo=0;for(let i=0;i<7;i++){const s=addD(ms,i),d=S.days[s];if(dayXp(s)>=100)won++;if(d&&d.q&&(d.q.w||d.q.c))wo++}
  const row={user_id:me.uid,crew_id:profile&&profile.crew_id||null,name:profile?profile.name:'Player',color:profile?profile.color:'#ff6a1a',level:level(x),total_xp:x,week_start:ms,week_xp:weekXp(today),streak:streak(),days_won:won,workouts_week:wo,updated_at:new Date().toISOString()};
  await sb.from('scores').upsert(row)}
-async function postEvent(kind,text){if(!sb||!crew||!me.uid)return;await sb.from('events').insert({crew_id:crew.id,user_id:me.uid,name:profile?profile.name:'',kind,text:text.slice(0,140)});loadCrew()}
+async function postEvent(kind,text,photo){if(!sb||!crew||!me.uid)return;await sb.from('events').insert({crew_id:crew.id,user_id:me.uid,name:profile?profile.name:'',kind,text:text.slice(0,140),...(photo?{photo}:{})});loadCrew()}
 async function createCrew(name){const{data,error}=await sb.rpc('create_crew',{p_name:name});if(error){toast(error.message);return}crew=Array.isArray(data)?data[0]:data;profile.crew_id=crew.id;await pushScore();subscribeCrew();await loadCrew();confetti();postEvent('join','started the crew');renderCrew()}
 async function joinCrew(code){const{data,error}=await sb.rpc('join_crew',{p_code:code});if(error){toast(error.message.includes('Invalid')?'That code didn\'t work. Check it with your friend.':error.message);return}crew=Array.isArray(data)?data[0]:data;profile.crew_id=crew.id;await pushScore();subscribeCrew();await loadCrew();confetti();postEvent('join','joined the crew');history.replaceState(null,'',location.pathname);renderCrew()}
 function avatar(n,c){return`<span class="av" style="background:${/^#[0-9a-f]{6}$/i.test(c||'')?c:'#ff6a1a'}">${esc((n||'?').trim().slice(0,1).toUpperCase())}</span>`}
 const ago=t=>{const s=(Date.now()-Date.parse(t))/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
-const EVI={workout:'dumbbell',cardio:'run',won:'flame',level:'crown',crave:'shield',pr:'trophy',run:'run',join:'user',badge:'star'};
+const EVI={photo:'camera',perfect:'crown',workout:'dumbbell',cardio:'run',won:'flame',level:'crown',crave:'shield',pr:'trophy',run:'run',join:'user',badge:'star'};
 function renderCrew(){const el=$('p-crew');
  if(!sb||!me.uid){el.innerHTML=`<div class="card"><div class="sec">${ic('user')}Crew</div><p class="mut">${sb?'Sign in to join a crew. Your local data will sync.':'Crew mode needs the online database. Whoever set up this app adds it in config.js (see README).'}</p>${sb?'<button class="btn w" id="goAuth">Sign in or create account</button>':''}</div>`;if($('goAuth'))$('goAuth').onclick=()=>{S.offline=false;saveLocal();renderAuth()};return}
  if(!crew){const j=new URLSearchParams(location.search).get('join')||'';el.innerHTML=`<div class="card"><div class="sec">${ic('user')}Join your crew</div><p class="mut">Got an invite code from a friend?</p><input id="jc" placeholder="6-letter code" maxlength="6" value="${esc(j)}" autocapitalize="characters"><button class="btn w" id="jcB">Join crew</button></div>
   <div class="card"><div class="sec">${ic('crown')}Or start a crew</div><input id="cc" placeholder="Crew name, e.g. Agra Express" maxlength="40"><button class="btn w" id="ccB">Create crew</button><p class="mut">You'll get a code to share with up to 19 friends.</p></div>`;
   $('jcB').onclick=()=>{const c=$('jc').value.trim();if(c.length<6){toast('Enter the 6-letter code');return}joinCrew(c)};$('ccB').onclick=()=>{const n=$('cc').value.trim();if(!n){toast('Name your crew');return}createCrew(n)};return}
- const ms=monday(today),sc=[...crewData.scores].sort((a,b)=>(b.week_start===ms?b.week_xp:0)-(a.week_start===ms?a.week_xp:0)),link=location.origin+location.pathname+'?join='+crew.code;
+ const ms=monday(today);crewData.scores=crewData.scores.map(r=>r.user_id===me.uid?{...r,week_start:ms,week_xp:weekXp(today),streak:streak(),level:level(totalXp()),name:profile?profile.name:r.name,color:profile?profile.color:r.color}:r);const sc=[...crewData.scores].sort((a,b)=>(b.week_start===ms?b.week_xp:0)-(a.week_start===ms?a.week_xp:0)),link=location.origin+location.pathname+'?join='+crew.code;
  const myCheers=new Set(crewData.cheers.filter(c=>c.user_id===me.uid).map(c=>c.event_id)),cnt={};crewData.cheers.forEach(c=>cnt[c.event_id]=(cnt[c.event_id]||0)+1);
  el.innerHTML=`<div class="card crewh"><div><h2>${esc(crew.name)}</h2><div class="mut">${sc.length} member${sc.length===1?'':'s'} · invite code <b class="code">${esc(crew.code)}</b></div></div><button class="btn" id="inv">${ic('share')} Invite</button></div>
  <div class="card"><div class="sec">${ic('trophy')}This week</div>${sc.map((r,i)=>`<div class="lb ${r.user_id===me.uid?'me':''}"><span class="rk">${i+1}</span>${avatar(r.name,r.color)}<span class="n">${esc(r.name)}${r.user_id===me.uid?' (you)':''}<br><span class="mut">Lv ${+r.level} · ${ic('flame')} ${+r.streak} · ${+r.days_won} days won · ${+r.workouts_week} sessions</span></span><b>${r.week_start===ms?fmtN(r.week_xp):0}</b></div>`).join('')}<p class="mut">Weekly XP resets every Monday. Weight and health data are never shared.</p></div>
- <div class="card"><div class="sec">${ic('bolt')}Crew feed</div>${crewData.events.map(ev=>`<div class="feed"><span class="fi">${ic(EVI[ev.kind]||'star')}</span><span class="n"><b>${esc(ev.name)}</b> ${esc(ev.text)}<br><span class="mut">${ago(ev.created_at)}</span></span>${ev.user_id!==me.uid?`<button class="hf ${myCheers.has(ev.id)?'on':''}" data-hf="${ev.id}" aria-label="High five">✋ ${cnt[ev.id]||''}</button>`:`<span class="mut">✋ ${cnt[ev.id]||0}</span>`}</div>`).join('')||'<p class="mut">Nothing yet. Finish a workout to post the first win!</p>'}</div>
+ <div class="card"><div class="sec">${ic('bolt')}Crew feed</div>${crewData.events.map(ev=>`<div class="feed"><span class="fi">${ic(EVI[ev.kind]||'star')}</span><span class="n"><b>${esc(ev.name)}</b> ${esc(ev.text)}${ev.photo&&crewData.urls&&crewData.urls[ev.photo]?`<img class="fphoto" loading="lazy" src="${esc(crewData.urls[ev.photo])}" alt="Photo from ${esc(ev.name)}">`:''}<br><span class="mut">${ago(ev.created_at)}</span></span>${ev.user_id!==me.uid?`<button class="hf ${myCheers.has(ev.id)?'on':''}" data-hf="${ev.id}" aria-label="High five">✋ ${cnt[ev.id]||''}</button>`:`<span class="mut">✋ ${cnt[ev.id]||0}</span>`}</div>`).join('')||'<p class="mut">Nothing yet. Finish a workout to post the first win!</p>'}</div>
  <button class="link" id="leave">Leave crew</button>`;
  $('inv').onclick=async()=>{const txt=`Join my Level Up crew "${crew.name}"! Open ${link} and use code ${crew.code}`;try{if(navigator.share){await navigator.share({title:'Level Up crew',text:txt,url:link});return}}catch(e){return}try{await navigator.clipboard.writeText(txt);toast('Invite copied. Paste it in WhatsApp.')}catch(e){modal(`<h2>Invite</h2><p>${esc(txt)}</p><button class="dbtn" onclick="this.closest('dialog').close()">Close</button>`)}};
  $('leave').onclick=()=>{modal(`<h2>Leave ${esc(crew.name)}?</h2><p class="mut">You can rejoin with the code.</p><button class="dbtn pri" id="lY">Leave</button><button class="dbtn" id="lN">Cancel</button>`);$('lN').onclick=closeModal;$('lY').onclick=async()=>{await sb.rpc('leave_crew');crew=null;profile.crew_id=null;crewData={scores:[],events:[],cheers:[]};if(rt)sb.removeChannel(rt);closeModal();renderAll()}}}

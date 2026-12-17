@@ -1,5 +1,5 @@
 /* Level Up service worker: offline app shell + push reminders. Bump VERSION after each update. */
-const VERSION = 'lu-v2';
+const VERSION = 'lu-v3';
 const SHELL = ['./', 'index.html', 'css/styles.css', 'config.js', 'vendor/supabase.js', 'vendor/591.supabase.js',
   'js/catalog.js', 'js/planner.js', 'js/app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/badge.png'];
