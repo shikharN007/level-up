@@ -79,7 +79,7 @@ function dayXp(s){const d=S.days[s];if(!d||!P())return 0;let x=0;
  for(const q of dayQuests(s))if(d.q&&d.q[q.id])x+=q.xp;
  for(const m of mealsOf())if(d.m&&d.m[m.id])x+=8;
  if((d.water||0)>=TG().water)x+=10;x+=15*Math.min(5,d.crav||0);if(d.w)x+=5;if(d.run&&d.run.km)x+=10;
- if(foodT(s).n>=3)x+=10;if(d.act&&d.act.length)x+=10;if(d.sl!=null||d.mood||d.note)x+=5;if(isPerfect(s))x+=25;return x}
+ if(foodT(s).n>=3)x+=10;if(d.act&&d.act.length)x+=10;if(d.sl!=null||d.mood||d.note)x+=5;if(isPerfect(s))x+=25;x+=(d.chest||0);return x}
 /* tick quests automatically from what was logged */
 function autoSync(s,quiet){if(!P())return[];const d=day(s),G=TG(),done=[],set=(id,ok,label,kind)=>{const o=kind==='m'?d.m:d.q;if(ok&&!o[id]){o[id]=true;done.push(label)}};
  const g=pd(s).getDay(),sc=P().sch[g]||{},Q=dayQuests(s),has=id=>Q.some(q=>q.id===id);
@@ -94,7 +94,7 @@ function autoSync(s,quiet){if(!P())return[];const d=day(s),G=TG(),done=[],set=(i
  return done}
 
 const allDates=()=>Object.keys(S.days).sort();
-const totalXp=()=>allDates().reduce((a,s)=>a+dayXp(s),0);
+const totalXp=()=>{const A=allDates();return A.reduce((a,s)=>a+dayXp(s),0)+[...new Set(A.map(monday))].reduce((a,m)=>a+weekBonus(m),0)};
 const lvlAt=n=>150*n*(n-1)/2;
 function level(x){let n=1;while(lvlAt(n+1)<=x)n++;return n}
 const rankOf=n=>RANKS.filter(r=>r[0]<=n).pop()[1];
@@ -102,7 +102,7 @@ function streak(){let s=dayXp(today)>=100?today:addD(today,-1),c=0,miss=0;for(le
 function avg7(s){const v=[];for(let i=0;i<7;i++){const d=S.days[addD(s,-i)];if(d&&d.w)v.push(d.w)}return v.length?v.reduce((a,b)=>a+b)/v.length:null}
 function curAvg(){const ws=allDates().filter(s=>S.days[s].w);return ws.length?avg7(ws[ws.length-1]):null}
 const lostNow=()=>{const a=curAvg();return a?TG().startW-a:0};
-function weekXp(s){const m=monday(s);let x=0;for(let i=0;i<7;i++)x+=dayXp(addD(m,i));return x}
+function weekXp(s){const m=monday(s);let x=0;for(let i=0;i<7;i++)x+=dayXp(addD(m,i));return x+weekBonus(m)}
 function tokensUsed(s){const m=monday(s);let t=0;for(let i=0;i<7;i++){const d=S.days[addD(m,i)];if(d)t+=d.tok||0}return t}
 
 /* ================= fx ================= */
@@ -114,7 +114,7 @@ function confetti(){if(RM.matches)return;const c=$('fx'),x=c.getContext('2d'),W=
  (function f(){t++;x.clearRect(0,0,W,H);for(const p of Pt){p.vy+=.35;p.x+=p.vx;p.y+=p.vy;p.a+=.2;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()}if(t<90)requestAnimationFrame(f);else x.clearRect(0,0,W,H)})()}
 function modal(html,onOpen){const d=$('dlg');$('dlgBody').innerHTML='<button class="dx" id="dlgX" aria-label="Close">×</button>'+html;$('dlgX').onclick=closeModal;try{d.showModal()}catch(e){d.setAttribute('open','')}onOpen&&onOpen(d);return d}
 function closeModal(){$('dlg').close()}
-$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))closeModal()});
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg')&&!(typeof runActive==='function'&&runActive()))closeModal()});
 
 /* ================= screens ================= */
 function screen(id){for(const s of['auth','onb','sum','app'])$(s).hidden=s!==id;scrollTo(0,0)}
@@ -167,6 +167,7 @@ function renderOnb(){screen('onb');const L=visibleQ();qi=Math.max(0,Math.min(qi,
   else if(q.t==='text'){const v=$('qIn').value.trim();if(q.req&&!v){$('qErr').textContent='Please fill this in.';return}a[q.id]=v}
   else if(q.t==='time'){const v=$('qIn').value;if(q.req&&!v){$('qErr').textContent='Pick a time.';return}a[q.id]=v}
   else if(q.t==='range'){const x=$('qA').value,y=$('qB').value;a[q.id]=x&&y?[x,y]:null}
+  else if(q.t==='multi'&&q.req&&!(a[q.id]||[]).length){$('qErr').textContent='Pick at least one.';return}
   else if(q.t==='multi'&&q.id==='focus'&&!(a.focus||[]).length)a.focus=['full'];
   next()};
  const inp=$('qIn');if(inp){inp.focus();inp.onkeydown=e=>{if(e.key==='Enter')nb&&nb.click()}}}
@@ -175,7 +176,7 @@ function finishOnb(){const a=S.draft;['cond','safety','extras','struggle'].forEa
  draftPlan=LU_generatePlan(a);renderSummary(draftPlan)}
 function renderSummary(p){screen('sum');const T=p.targets,a=p.answers,H=T.hide;
  const sched=WEEK.map(d=>{const s=p.sch[d]||{};return`<div class="sd ${s.w||s.c!=null?'on':''}"><b>${DN[d]}</b><span>${s.w?esc(p.workouts[s.w].name):s.c!=null?'Cardio':'Rest'}</span>${s.w&&s.c!=null?'<span>+ cardio</span>':''}</div>`}).join('');
- const goalTxt=T.weeks?`About ${T.rate} kg a week, so roughly <b>${T.weeks} weeks</b> to ${T.goalW} kg.`:a.goal==='muscle'?'A small surplus to build muscle with as little fat gain as possible.':'Calories set to maintain while you get fitter.';
+ const goalTxt=T.weeks?`About ${T.rate} kg a week, so roughly <b>${T.weeks} weeks</b> to ${T.goalW} kg.`:LU_mainGoal(a)==='muscle'?'A small surplus to build muscle with as little fat gain as possible.':'Calories set to maintain while you get fitter.';
  $('sum').innerHTML=`<div class="hero"><div class="logo">${ic('star')}</div><h1>${esc(a.name||'Your')}'s plan</h1><p>Built from your answers. Every number can be edited later in Me → Plan.</p></div><div class="wrap">
  ${p.notes.safety.length>1||H?`<div class="card warn">${p.notes.safety.map(x=>`<p>${ic('shield')} ${esc(x)}</p>`).join('')}</div>`:''}
  ${H?'':`<div class="card"><div class="sec">${ic('target')}Daily targets</div><div class="tiles">
@@ -224,17 +225,19 @@ function installCard(){if(isStandalone()||S.installHidden)return'';const ios=isI
  return`<div class="card inst"><div class="sec">${ic('phone')}Install Level Up</div>${ios?`<p>In <b>Safari</b>, tap ${ic('share')} <b>Share</b>, then <b>Add to Home Screen</b>. Open it from the new icon to get reminders.</p>`:deferredPrompt?'<button class="btn w" id="instBtn">Install app</button>':`<p>In <b>Chrome</b>, tap <b>⋮</b> then <b>Install app</b> or <b>Add to Home screen</b>.</p>`}<button class="link" id="instHide">Hide this</button></div>`}
 function renderToday(){const P_=P();
  $('p-today').innerHTML=`${installCard()}<div class="dnav"><button id="dPrev" aria-label="Previous day">‹</button><div><h2 id="dTitle"></h2><div class="mut center" id="dSub"></div></div><button id="dNext" aria-label="Next day">›</button></div>
- <div class="tgrid"><div class="tcol">
+ ${pushCard()}<div class="tgrid"><div class="tcol">
  <div class="card"><div class="week" id="week"></div><div class="xpc"><div class="ringw"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="rb" cx="60" cy="60" r="50"/><circle class="ra" id="xpArc" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16"/></svg><div class="ringin"><div><b id="dayXp">0</b><span>/ 100 XP</span></div></div></div>
  <div class="mac"><div id="dayWin" class="win"></div>${HIDE()?'<div class="mut">Regular meals, movement and sleep win the day.</div>':`<div><div class="mut">${ic('bolt')}<span id="tKcalT"></span></div><div class="bar"><i id="tKcal"></i></div></div><div><div class="mut">${ic('bowl')}<span id="tProtT"></span></div><div class="bar"><i id="tProt"></i></div></div>`}</div></div></div>
  <div class="card"><div class="sec">${ic('star')}Quests</div><div id="quests"></div></div>
+ <div id="chestBox"></div>
  <div class="card"><div class="sec">${ic('bowl')}Meals on plan</div><div id="meals"></div></div>
+ <div id="weekBox"></div>
  </div><div class="tcol">
  <div class="card photo"><div class="sec">${ic('camera')}Photo proof <span class="xp" style="margin-left:auto">+20</span></div><div id="phBox"></div>
   <label class="btn w phbtn" for="phIn">${ic('camera')} <span id="phLbl">Take or upload a photo</span></label><input id="phIn" type="file" accept="image/*" capture="environment" hidden>
   ${crew?'<label class="chk"><input type="checkbox" id="phShare" checked> Share with my crew</label>':''}</div>
  <div class="card"><div class="sec bl">${ic('drop')}Water</div><div class="wtop"><button class="wbtn m" id="wMinus" aria-label="Remove a glass">−</button><div class="wbig"><b id="wCount"></b><span class="mut" id="waterTxt"></span></div><button class="wbtn" id="wPlus" aria-label="Add a glass">+</button></div><div class="water" id="water"></div></div>
- <button class="sos" id="sosBtn">${ic('shield')} Craving SOS</button>
+ <div class="acts"><button class="act run" id="runBtn">${ic('run')} Track a run</button><button class="act sos" id="sosBtn">${ic('shield')} Craving SOS</button></div>
  <div class="card"><div class="row sb"><div><div class="sec">${ic('shield')}Cravings beaten</div><div class="big" id="cravN">0</div></div><div><div class="sec">${ic('coin')}Treat tokens</div><div class="row" id="coins"></div></div></div><div class="mut">A treat token is a planned treat. It never breaks your streak.</div></div>
  <div class="card"><div class="sec">${ic('note')}Daily log</div><div class="g2">
   ${HIDE()?'':`<div><label class="f" for="wIn">${ic('scale')} Morning weight (kg)</label><input id="wIn" type="number" inputmode="decimal" step="0.1"></div>`}
@@ -264,13 +267,14 @@ function todayStats(){if(tab!=='today'||!$('dayXp'))return renderHeader();const 
  if(!HIDE()){const ft=foodT(cur);$('tKcalT').textContent='Calories '+ft.k+' / '+TG().kcal;$('tProtT').textContent='Protein '+Math.round(ft.p)+' / '+TG().protein+' g';setBar($('tKcal'),ft.k,TG().kcal,true);setBar($('tProt'),ft.p,TG().protein)}
  const m=monday(cur),L=['M','T','W','T','F','S','S'];
  $('week').innerHTML=L.map((n,i)=>{const s=addD(m,i),x=dayXp(s);return`<button class="wd ${x>=100?'won':x>0?'part':''}${s===cur?' now':''}" data-go="${s}" ${s>today?'disabled':''} aria-label="${s}: ${x} XP"><i>${x>=100?ic('flame'):x>0?'<small>'+x+'</small>':''}</i>${n}</button>`}).join('');
+ if($('chestBox')){$('chestBox').innerHTML=chestCard();const cb=$('chestBtn');if(cb)cb.onclick=openChest}if($('weekBox'))$('weekBox').innerHTML=weeklyCard();
  renderHeader()}
 function waterUI(){const d=day(cur),n=d.water||0,W=+TG().water;[...$('water').children].forEach((g,i)=>g.classList.toggle('f',i<n));$('wCount').textContent=n+' / '+W;$('waterTxt').textContent=(n/4)+' L of '+(W/4)+' L'}
-function setWater(n,e){const d=day(cur),was=d.water||0,W=+TG().water;n=Math.max(0,Math.min(W,n));if(n===was)return;d.water=n;waterUI();const c=$('wCount');c.classList.remove('bump');void c.offsetWidth;c.classList.add('bump');if(n>=W&&was<W){pop(e,'+10 XP');toast('Water goal done!')}todayStats();saveDay(cur)}
+function setWater(n,e){buzz(8);const d=day(cur),was=d.water||0,W=+TG().water;n=Math.max(0,Math.min(W,n));if(n===was)return;d.water=n;waterUI();const c=$('wCount');c.classList.remove('bump');void c.offsetWidth;c.classList.add('bump');if(n>=W&&was<W){pop(e,'+10 XP');toast('Water goal done!')}todayStats();saveDay(cur)}
 function bindToday(){
  $('dPrev').onclick=()=>{cur=addD(cur,-1);dirty.clear();fillToday()};$('dNext').onclick=()=>{if(cur<today){cur=addD(cur,1);dirty.clear();fillToday()}};
  $('wPlus').onclick=e=>setWater((day(cur).water||0)+1,e);$('wMinus').onclick=e=>setWater((day(cur).water||0)-1,e);
- $('sosBtn').onclick=openSOS;$('phIn').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)savePhoto(f)};
+ $('sosBtn').onclick=openSOS;$('runBtn').onclick=openRunTracker;if($('pushQuick'))$('pushQuick').onclick=enablePush;if($('pushHide'))$('pushHide').onclick=()=>{S.pushHidden=true;saveLocal();renderToday()};$('phIn').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)savePhoto(f)};
  if($('instHide'))$('instHide').onclick=()=>{S.installHidden=true;saveLocal();renderToday()};
  if($('instBtn'))$('instBtn').onclick=async()=>{deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;renderToday()};
  $('logSave').onclick=()=>{const d=day(cur),w=$('wIn')?num($('wIn').value):d.w,st=num($('stIn').value),sl=num($('slIn').value),wa=$('waistIn')?num($('waistIn').value):d.waist;
@@ -279,7 +283,7 @@ function bindToday(){
   autoSync(cur);saveDay(cur);dirty.clear();document.activeElement.blur();toast('Daily log saved');fillToday()}}
 document.addEventListener('click',e=>{
  const q=e.target.closest('#p-today .q');if(q){const d=day(cur),o=q.dataset.k==='q'?d.q:d.m,id=q.dataset.id;o[id]=!o[id];q.classList.toggle('done',o[id]);q.setAttribute('aria-pressed',o[id]);
-  if(o[id]){pop(e,q.querySelector('.xp').textContent+' XP');const b=q.querySelector('.box');b.classList.add('bump');setTimeout(()=>b.classList.remove('bump'),320);
+  if(o[id]){buzz();pop(e,q.querySelector('.xp').textContent+' XP');const b=q.querySelector('.box');b.classList.add('bump');setTimeout(()=>b.classList.remove('bump'),320);
    if(cur===today&&(id==='w'||id==='c')){d.ev=d.ev||{};if(!d.ev[id]){d.ev[id]=1;const sc=P().sch[pd(cur).getDay()];postEvent(id==='w'?'workout':'cardio',id==='w'?'finished '+P().workouts[sc.w].name:'did cardio: '+cardioSession(cur,sc.c))}}}
   todayStats();saveDay(cur);return}
  const gl=e.target.closest('.gl');if(gl){const i=+gl.dataset.wi,cw=day(cur).water||0;setWater(cw===i+1?i:i+1,e);return}
@@ -360,9 +364,12 @@ function renderTrain(){const W=P().workouts;wTab=wTab&&(W[wTab]||wTab==='ACT')?w
  const B=$('wBody');
  if(wTab==='CARDIO'){const wk=Math.max(1,weekOf(today)),C=cardioOf(),b=C.blocks.find(x=>wk<=x[0])||C.blocks[C.blocks.length-1],cd=WEEK.filter(d=>(P().sch[d]||{}).c!=null);const r=day(today).run||{};
   B.innerHTML=`<div class="card"><div class="sec">${ic('run')}${esc(C.name)} · week ${wk}</div>${cd.map((d,i)=>`<div class="runplan"><b>${DN[d]}:</b> ${esc(b[1+Math.min(i,b.length-2)])}</div>`).join('')||'<p class="mut">No cardio days set. Add them in Me → Plan → Weekly schedule.</p>'}<p class="mut">Warm up with a 5-minute brisk walk and cool down with another. Poor air quality (AQI 200+) or pain? Do it indoors or low-impact.</p></div>
-  <div class="card"><div class="sec">${ic('plus')}Log today's run or cardio</div><div class="g2"><div><label class="f" for="rKm">Distance (km)</label><input id="rKm" type="number" inputmode="decimal" step="0.1" value="${r.km||''}"></div><div><label class="f" for="rT">Time (mm:ss)</label><input id="rT" inputmode="numeric" placeholder="28:30" value="${r.sec?mmss(r.sec):''}"></div></div><button class="btn w" id="rSave">Save</button><div class="hist">${allDates().filter(s=>S.days[s].run&&S.days[s].run.km).slice(-8).reverse().map(s=>{const x=S.days[s].run;return esc(s)+': '+x.km+' km in '+mmss(x.sec)+' ('+mmss(x.sec/x.km)+'/km)'}).join('<br>')||'No runs yet.'}</div></div>`;
+  <button class="act run big3" id="gpsRun">${ic('run')} Start GPS run tracker</button>
+  <div class="card"><div class="sec">${ic('plus')}Or log it by hand</div><div class="g2"><div><label class="f" for="rKm">Distance (km)</label><input id="rKm" type="number" inputmode="decimal" step="0.1" value="${r.km||''}"></div><div><label class="f" for="rT">Time (mm:ss)</label><input id="rT" inputmode="numeric" placeholder="28:30" value="${r.sec?mmss(r.sec):''}"></div></div><button class="btn w" id="rSave">Save</button><div class="runs">${allDates().filter(s=>S.days[s].run&&S.days[s].run.km).slice(-10).reverse().map(s=>{const x=S.days[s].run;return`<button class="runrow" data-run="${s}">${ic(x.gps?'run':'note')}<span><b>${x.km} km · ${mmss(x.sec)}</b><br><span class="mut">${esc(s)} · ${mmss(x.sec/x.km)}/km${x.gps?' · map + GPX':''}</span></span></button>`}).join('')||'<p class="mut">No runs yet.</p>'}</div></div>`;
+  $('gpsRun').onclick=openRunTracker;
   $('rSave').onclick=()=>{const km=num($('rKm').value),p=$('rT').value.trim().split(':').map(Number),sec=p.length===2?p[0]*60+p[1]:p[0]*60;if(!(km>0)||!(sec>0)){toast('Enter km and mm:ss');return}const d=day(today);const first=!d.run;d.run={km,sec};if(autoSync(today).includes('Cardio'))postEvent('cardio','logged a '+km+' km run');saveDay(today);toast('Logged! '+mmss(sec/km)+'/km');if(first&&km>=4.95)postEvent('run','ran 5K in '+mmss(sec*5/km));renderAll()};return}
- if(wTab==='ACT'){const a=day(today).act||[];B.innerHTML=`<div class="card"><div class="sec">${ic('bolt')}Other activity today</div><p class="mut">Badminton, cricket, cycling, yoga, a long walk. +10 XP.</p><div class="g2"><div><label class="f" for="aN">Activity</label><input id="aN" maxlength="40"></div><div><label class="f" for="aM">Minutes</label><input id="aM" type="number" inputmode="numeric"></div></div><button class="btn w" id="aAdd">Add</button>${a.map(x=>`<div class="fe"><span class="n">${esc(x.n)}</span><span class="k">${+x.min} min</span><button class="x" data-adel="${esc(x.id)}" aria-label="Remove">×</button></div>`).join('')}</div>`;
+ if(wTab==='ACT'){const a=day(today).act||[];B.innerHTML=`<button class="act run big3" id="gpsRun2">${ic('run')} Track a run with GPS</button><div class="card"><div class="sec">${ic('bolt')}Other activity today</div><p class="mut">Badminton, cricket, cycling, yoga, a long walk. +10 XP.</p><div class="g2"><div><label class="f" for="aN">Activity</label><input id="aN" maxlength="40"></div><div><label class="f" for="aM">Minutes</label><input id="aM" type="number" inputmode="numeric"></div></div><button class="btn w" id="aAdd">Add</button>${a.map(x=>`<div class="fe"><span class="n">${esc(x.n)}</span><span class="k">${+x.min} min</span><button class="x" data-adel="${esc(x.id)}" aria-label="Remove">×</button></div>`).join('')}</div>`;
+  $('gpsRun2').onclick=openRunTracker;
   $('aAdd').onclick=()=>{const n=$('aN').value.trim(),m=num($('aM').value);if(!n||!(m>0)){toast('Enter activity and minutes');return}const d=day(today);d.act=d.act||[];d.act.push({id:uid(),n:n.slice(0,40),min:Math.round(m)});autoSync(today);saveDay(today);toast('Activity logged');renderAll()};return}
  const w=W[wTab];
  B.innerHTML=`<div class="card"><div class="row sb"><input class="title" id="wName" value="${esc(w.name)}" aria-label="Workout name" maxlength="40"><button class="x" id="wDel" aria-label="Delete workout">${ic('trash')}</button></div>
@@ -412,7 +419,7 @@ async function loadCrew(){if(!sb||!crew)return;const ms=monday(today);
  if(crewData.events.length){const{data}=await sb.from('cheers').select('event_id,user_id').in('event_id',crewData.events.map(e=>e.id));crewData.cheers=data||[]}else crewData.cheers=[];
  renderHeader();if(tab==='crew')renderCrew()}
 function subscribeCrew(){if(!sb||!crew)return;if(rt)sb.removeChannel(rt);let t;const again=()=>{clearTimeout(t);t=setTimeout(loadCrew,500)};
- rt=sb.channel('crew-'+crew.id).on('postgres_changes',{event:'*',schema:'public',table:'scores',filter:'crew_id=eq.'+crew.id},again).on('postgres_changes',{event:'INSERT',schema:'public',table:'events',filter:'crew_id=eq.'+crew.id},again).subscribe()}
+ rt=sb.channel('crew-'+crew.id).on('postgres_changes',{event:'*',schema:'public',table:'scores',filter:'crew_id=eq.'+crew.id},again).on('postgres_changes',{event:'INSERT',schema:'public',table:'events',filter:'crew_id=eq.'+crew.id},again).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'crew_id=eq.'+crew.id},pl=>gotMsg(pl.new)).subscribe();loadMsgs()}
 setInterval(()=>{if(crew&&tab==='crew'&&document.visibilityState==='visible')loadCrew()},60000);
 let scoreT;function queueScore(){if(!sb||!me.uid||!P())return;clearTimeout(scoreT);scoreT=setTimeout(pushScore,2500)}
 async function pushScore(){const ms=monday(today),x=totalXp();let won=0,wo=0;for(let i=0;i<7;i++){const s=addD(ms,i),d=S.days[s];if(dayXp(s)>=100)won++;if(d&&d.q&&(d.q.w||d.q.c))wo++}
@@ -424,6 +431,33 @@ async function joinCrew(code){const{data,error}=await sb.rpc('join_crew',{p_code
 function avatar(n,c){return`<span class="av" style="background:${/^#[0-9a-f]{6}$/i.test(c||'')?c:'#ff6a1a'}">${esc((n||'?').trim().slice(0,1).toUpperCase())}</span>`}
 const ago=t=>{const s=(Date.now()-Date.parse(t))/1000;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
 const EVI={photo:'camera',perfect:'crown',workout:'dumbbell',cardio:'run',won:'flame',level:'crown',crave:'shield',pr:'trophy',run:'run',join:'user',badge:'star'};
+let crewTab='board',chatWith=null,msgs=[];
+const threadOf=m=>m.recipient?(m.sender===me.uid?m.recipient:m.sender):'crew';
+const unreadIn=th=>msgs.filter(m=>threadOf(m)===th&&m.sender!==me.uid&&m.created_at>((S.chatRead||{})[th]||'')).length;
+function chatBadge(){const tb=document.querySelector('[data-ct=chat]');if(tb){const u=crew?msgs.filter(m=>m.sender!==me.uid&&m.created_at>((S.chatRead||{})[threadOf(m)]||'')).length:0;tb.innerHTML=ic('chat')+' Chat'+(u?` <span class="badge in">${u}</span>`:'')}const n=crew?msgs.filter(m=>m.sender!==me.uid&&m.created_at>((S.chatRead||{})[threadOf(m)]||'')).length:0;const b=document.querySelector('nav [data-p=crew]');if(!b)return;let s=b.querySelector('.badge');if(n){if(!s){s=document.createElement('span');s.className='badge';b.appendChild(s)}s.textContent=n>99?'99+':n}else if(s)s.remove()}
+async function loadMsgs(){if(!sb||!crew)return;const{data}=await sb.from('messages').select('*').eq('crew_id',crew.id).order('created_at',{ascending:false}).limit(300);msgs=(data||[]).sort((a,b)=>a.created_at<b.created_at?-1:1);chatBadge();if(tab==='crew'&&crewTab==='chat')renderChat()}
+function gotMsg(m){if(!m||msgs.some(x=>x.id===m.id))return;msgs.push(m);msgs.sort((a,b)=>a.created_at<b.created_at?-1:1);if(tab==='crew'&&crewTab==='chat'&&chatWith===threadOf(m)){markRead(chatWith);renderChat()}else{chatBadge();if(m.sender!==me.uid){buzz(20);toast((m.name||'Crew')+': '+m.body.slice(0,60))}if(tab==='crew'&&crewTab==='chat')renderChat()}}
+function markRead(th){S.chatRead=S.chatRead||{};const last=msgs.filter(m=>threadOf(m)===th).pop();S.chatRead[th]=last?last.created_at:new Date().toISOString();saveLocal();chatBadge()}
+setInterval(()=>{if(crew&&tab==='crew'&&crewTab==='chat'&&document.visibilityState==='visible')loadMsgs()},20000);
+function memberOf(id){return crewData.scores.find(r=>r.user_id===id)||{name:'Crew mate',color:'#ff6a1a'}}
+function renderChat(){const el=$('crewBody');if(!el)return;
+ if(!chatWith){const mates=crewData.scores.filter(r=>r.user_id!==me.uid);const row=(th,name,av,sub)=>{const last=msgs.filter(m=>threadOf(m)===th).pop(),u=unreadIn(th);return`<button class="thread" data-th="${esc(th)}">${av}<span class="n"><b>${esc(name)}</b><br><span class="mut">${last?esc((last.sender===me.uid?'You: ':(th==='crew'?(last.name||'')+': ':''))+last.body.slice(0,50)):esc(sub)}</span></span>${u?`<span class="badge in">${u}</span>`:''}</button>`};
+  el.innerHTML=`<div class="card">${row('crew',crew.name+' (everyone)',`<span class="av crewav">${ic('users')}</span>`,'Crew group chat')}${mates.map(r=>row(r.user_id,r.name,avatar(r.name,r.color),'Say hi to '+r.name)).join('')||'<p class="mut">Invite friends to message them one-on-one.</p>'}</div>`;
+  el.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{chatWith=b.dataset.th;markRead(chatWith);renderChat()});return}
+ const th=chatWith,M=msgs.filter(m=>threadOf(m)===th),title=th==='crew'?crew.name:memberOf(th).name;let lastDay='';
+ el.innerHTML=`<div class="card chatc"><div class="chath"><button class="x" id="chBack" aria-label="Back to chats">‹</button>${th==='crew'?`<span class="av crewav">${ic('users')}</span>`:avatar(title,memberOf(th).color)}<b>${esc(title)}</b>${th!=='crew'?'<span class="mut" style="margin-left:auto">private</span>':''}</div>
+  <div class="msgs" id="msgs">${M.map(m=>{const mine=m.sender===me.uid,d=new Date(m.created_at),dk=d.toDateString(),sep=dk!==lastDay?`<div class="dsep">${esc(d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}))}</div>`:'';lastDay=dk;return sep+`<div class="msg ${mine?'me':''}">${!mine&&th==='crew'?`<span class="cmw" style="color:${/^#[0-9a-f]{6}$/i.test(memberOf(m.sender).color||'')?memberOf(m.sender).color:'var(--orT)'}">${esc(m.name||'')}</span>`:''}<span class="cmb">${esc(m.body)}</span><span class="cmt">${d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</span></div>`}).join('')||'<p class="mut center">No messages yet. Start the hype!</p>'}</div>
+  <form class="chatf" id="chatF"><input id="chIn" maxlength="500" placeholder="Message${th==='crew'?' the crew':' '+esc(title)}" autocomplete="off" enterkeyhint="send"><button class="btn" aria-label="Send">${ic('send')}</button></form>
+  <div class="quick">${['Let\'s go! 💪','Gym in 30?','Done for today ✅','Who\'s running?','Proud of you'].map(q=>`<button class="chip" data-qm="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+ const box=$('msgs');box.scrollTop=box.scrollHeight;
+ $('chBack').onclick=()=>{chatWith=null;renderChat()};
+ const send=async txt=>{txt=txt.trim().slice(0,500);if(!txt)return;$('chIn').value='';const row={crew_id:crew.id,sender:me.uid,recipient:th==='crew'?null:th,name:profile?profile.name:'',body:txt};
+  const tmp={...row,id:'tmp'+uid(),created_at:new Date().toISOString()};msgs.push(tmp);markRead(th);renderChat();$('chIn').focus();buzz(8);
+  const{data,error}=await sb.from('messages').insert(row).select().single();msgs=msgs.filter(m=>m.id!==tmp.id);if(error){toast('Not sent: '+error.message)}else gotMsg(data);markRead(th);renderChat()};
+ $('chatF').onsubmit=e=>{e.preventDefault();send($('chIn').value)};
+ el.querySelectorAll('[data-qm]').forEach(b=>b.onclick=()=>send(b.dataset.qm))}
+function crewTabs(){const u=crew?msgs.filter(m=>m.sender!==me.uid&&m.created_at>((S.chatRead||{})[threadOf(m)]||'')).length:0;return`<div class="tabs ctabs"><button class="pill ${crewTab==='board'?'on':''}" data-ct="board">${ic('trophy')} Leaderboard</button><button class="pill ${crewTab==='chat'?'on':''}" data-ct="chat">${ic('chat')} Chat${u?` <span class="badge in">${u}</span>`:''}</button></div>`}
+function bindCrewTabs(){document.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>{crewTab=b.dataset.ct;if(crewTab==='chat'){loadMsgs()}renderCrew()})}
 function renderCrew(){const el=$('p-crew');
  if(!sb||!me.uid){el.innerHTML=`<div class="card"><div class="sec">${ic('user')}Crew</div><p class="mut">${sb?'Sign in to join a crew. Your local data will sync.':'Crew mode needs the online database. Whoever set up this app adds it in config.js (see README).'}</p>${sb?'<button class="btn w" id="goAuth">Sign in or create account</button>':''}</div>`;if($('goAuth'))$('goAuth').onclick=()=>{S.offline=false;saveLocal();renderAuth()};return}
  if(!crew){const j=new URLSearchParams(location.search).get('join')||'';el.innerHTML=`<div class="card"><div class="sec">${ic('user')}Join your crew</div><p class="mut">Got an invite code from a friend?</p><input id="jc" placeholder="6-letter code" maxlength="6" value="${esc(j)}" autocapitalize="characters"><button class="btn w" id="jcB">Join crew</button></div>
@@ -431,11 +465,12 @@ function renderCrew(){const el=$('p-crew');
   $('jcB').onclick=()=>{const c=$('jc').value.trim();if(c.length<6){toast('Enter the 6-letter code');return}joinCrew(c)};$('ccB').onclick=()=>{const n=$('cc').value.trim();if(!n){toast('Name your crew');return}createCrew(n)};return}
  const ms=monday(today);crewData.scores=crewData.scores.map(r=>r.user_id===me.uid?{...r,week_start:ms,week_xp:weekXp(today),streak:streak(),level:level(totalXp()),name:profile?profile.name:r.name,color:profile?profile.color:r.color}:r);const sc=[...crewData.scores].sort((a,b)=>(b.week_start===ms?b.week_xp:0)-(a.week_start===ms?a.week_xp:0)),link=location.origin+location.pathname+'?join='+crew.code;
  const myCheers=new Set(crewData.cheers.filter(c=>c.user_id===me.uid).map(c=>c.event_id)),cnt={};crewData.cheers.forEach(c=>cnt[c.event_id]=(cnt[c.event_id]||0)+1);
- el.innerHTML=`<div class="card crewh"><div><h2>${esc(crew.name)}</h2><div class="mut">${sc.length} member${sc.length===1?'':'s'} · invite code <b class="code">${esc(crew.code)}</b></div></div><button class="btn" id="inv">${ic('share')} Invite</button></div>
+ if(crewTab==='chat'){el.innerHTML=crewTabs()+'<div id="crewBody"></div>';bindCrewTabs();renderChat();return}
+ el.innerHTML=crewTabs()+`<div class="card crewh"><div><h2>${esc(crew.name)}</h2><div class="mut">${sc.length} member${sc.length===1?'':'s'} · invite code <b class="code">${esc(crew.code)}</b></div></div><button class="btn" id="inv">${ic('share')} Invite</button></div>
  <div class="card"><div class="sec">${ic('trophy')}This week</div>${sc.map((r,i)=>`<div class="lb ${r.user_id===me.uid?'me':''}"><span class="rk">${i+1}</span>${avatar(r.name,r.color)}<span class="n">${esc(r.name)}${r.user_id===me.uid?' (you)':''}<br><span class="mut">Lv ${+r.level} · ${ic('flame')} ${+r.streak} · ${+r.days_won} days won · ${+r.workouts_week} sessions</span></span><b>${r.week_start===ms?fmtN(r.week_xp):0}</b></div>`).join('')}<p class="mut">Weekly XP resets every Monday. Weight and health data are never shared.</p></div>
  <div class="card"><div class="sec">${ic('bolt')}Crew feed</div>${crewData.events.map(ev=>`<div class="feed"><span class="fi">${ic(EVI[ev.kind]||'star')}</span><span class="n"><b>${esc(ev.name)}</b> ${esc(ev.text)}${ev.photo&&crewData.urls&&crewData.urls[ev.photo]?`<img class="fphoto" loading="lazy" src="${esc(crewData.urls[ev.photo])}" alt="Photo from ${esc(ev.name)}">`:''}<br><span class="mut">${ago(ev.created_at)}</span></span>${ev.user_id!==me.uid?`<button class="hf ${myCheers.has(ev.id)?'on':''}" data-hf="${ev.id}" aria-label="High five">✋ ${cnt[ev.id]||''}</button>`:`<span class="mut">✋ ${cnt[ev.id]||0}</span>`}</div>`).join('')||'<p class="mut">Nothing yet. Finish a workout to post the first win!</p>'}</div>
  <button class="link" id="leave">Leave crew</button>`;
- $('inv').onclick=async()=>{const txt=`Join my Level Up crew "${crew.name}"! Open ${link} and use code ${crew.code}`;try{if(navigator.share){await navigator.share({title:'Level Up crew',text:txt,url:link});return}}catch(e){return}try{await navigator.clipboard.writeText(txt);toast('Invite copied. Paste it in WhatsApp.')}catch(e){modal(`<h2>Invite</h2><p>${esc(txt)}</p><button class="dbtn" onclick="this.closest('dialog').close()">Close</button>`)}};
+ bindCrewTabs();$('inv').onclick=async()=>{const txt=`Join my Level Up crew "${crew.name}"! Open ${link} and use code ${crew.code}`;try{if(navigator.share){await navigator.share({title:'Level Up crew',text:txt,url:link});return}}catch(e){return}try{await navigator.clipboard.writeText(txt);toast('Invite copied. Paste it in WhatsApp.')}catch(e){modal(`<h2>Invite</h2><p>${esc(txt)}</p><button class="dbtn" onclick="this.closest('dialog').close()">Close</button>`)}};
  $('leave').onclick=()=>{modal(`<h2>Leave ${esc(crew.name)}?</h2><p class="mut">You can rejoin with the code.</p><button class="dbtn pri" id="lY">Leave</button><button class="dbtn" id="lN">Cancel</button>`);$('lN').onclick=closeModal;$('lY').onclick=async()=>{await sb.rpc('leave_crew');crew=null;profile.crew_id=null;crewData={scores:[],events:[],cheers:[]};if(rt)sb.removeChannel(rt);closeModal();renderAll()}}}
 document.addEventListener('click',async e=>{const h=e.target.closest('[data-hf]');if(!h||!sb)return;const id=+h.dataset.hf;h.disabled=true;
  if(h.classList.contains('on'))await sb.from('cheers').delete().eq('event_id',id).eq('user_id',me.uid);else{await sb.from('cheers').insert({event_id:id,user_id:me.uid});pop(e,'✋')}loadCrew()});
@@ -560,6 +595,75 @@ function mAcct(){const B=$('meBody'),ios=isIOS();
  if($('out'))$('out').onclick=async()=>{await flush();await sb.auth.signOut();localStorage.removeItem(LS);location.reload()};
  if($('goAuth2'))$('goAuth2').onclick=()=>{S.offline=false;saveLocal();renderAuth()}}
 
+/* ================= v5: weekly quests, loot chest, GPS runs, haptics ================= */
+function buzz(ms){try{navigator.vibrate&&navigator.vibrate(ms||12)}catch(e){}}
+const WQ=[['train','Train 3 times',100,3,'dumbbell',s=>{const d=S.days[s];return d&&d.q&&(d.q.w||d.q.c)?1:0}],['win','Win 5 days',100,5,'flame',s=>dayXp(s)>=100?1:0],['food','Log food on 5 days',60,5,'bowl',s=>foodT(s).n>=3?1:0],['photo','Post 3 photo proofs',60,3,'camera',s=>{const d=S.days[s];return d&&(d.photo||d.pht)?1:0}],['water','Hit water 5 days',50,5,'drop',s=>{const d=S.days[s];return d&&P()&&(d.water||0)>=TG().water?1:0}]];
+function weekQuests(m){return WQ.map(([id,name,xp,goal,icn,fn])=>{let v=0;for(let i=0;i<7;i++)v+=fn(addD(m,i));return{id,name,xp,goal,ic:icn,v:Math.min(v,goal),done:v>=goal}})}
+const weekBonus=m=>weekQuests(m).filter(q=>q.done).reduce((a,q)=>a+q.xp,0);
+const CHEST_MSG=['A shiny protein shaker of XP','Gold coins from the gym gods','The dumbbell fairy dropped this','Rare loot: bonus XP','Your future self says thanks','Legendary chest!'];
+function chestAmt(s){let h=7;for(const c of s+(me.uid||'solo'))h=(h*33+c.charCodeAt(0))>>>0;return 10+5*(h%9)}
+function openChest(e){const d=day(cur);if(d.chest||dayXp(cur)<100)return;const amt=chestAmt(cur);d.chest=amt;saveDay(cur);buzz([30,40,60]);confetti();
+ modal(`<div class="lvup"><div class="chestbig">${ic('gift')}</div><h2>+${amt} XP</h2><p>${esc(CHEST_MSG[amt%CHEST_MSG.length])}</p><p class="mut">Win tomorrow for another chest.</p><button class="dbtn pri" onclick="this.closest('dialog').close()">Collect</button></div>`);fillToday()}
+function weeklyCard(){const m=monday(cur),W=weekQuests(m),done=W.filter(q=>q.done).length;
+ return`<div class="card"><div class="sec">${ic('trophy')}Weekly quests <span class="mut" style="margin-left:auto">${done}/${W.length} · resets Monday</span></div>${W.map(q=>`<div class="wq ${q.done?'done':''}"><span class="qi">${ic(q.done?'check':q.ic)}</span><div class="wqt"><div class="row sb nw"><b>${esc(q.name)}</b><span class="xp">+${q.xp}</span></div><div class="bar"><i style="width:${q.v/q.goal*100}%" class="${q.done?'ok':''}"></i></div><span class="mut">${q.v}/${q.goal}</span></div></div>`).join('')}</div>`}
+function chestCard(){const d=S.days[cur]||{},x=dayXp(cur);if(d.chest)return`<div class="card chest open"><div class="row nw">${ic('gift')}<div><b>Chest opened: +${d.chest} XP</b><div class="mut">Win tomorrow for another one.</div></div></div></div>`;
+ return x>=100?`<button class="card chest ready" id="chestBtn">${ic('gift')}<div><b>Loot chest unlocked!</b><div class="mut">You won the day. Tap to open.</div></div></button>`:`<div class="card chest locked"><div class="row nw">${ic('gift')}<div><b>Loot chest</b><div class="mut">Win the day (100 XP) to unlock a bonus chest.</div></div></div></div>`}
+function pushCard(){if(S.pushOn||S.pushHidden||!CFG.vapidPublicKey||!sb||!me.uid||!('Notification' in window))return'';if(isIOS()&&!isStandalone())return'';
+ return`<div class="card inst"><div class="sec">${ic('bell')}Turn on reminders</div><p>Get a nudge for water, workouts, meals and bedtime, even when the app is closed.</p><button class="btn w" id="pushQuick">Allow notifications</button><button class="link" id="pushHide">Not now</button></div>`}
+
+/* ---- GPS run tracker ---- */
+let RUN=null;
+function hav(a,b){const R=6371000,t=x=>x*Math.PI/180,dl=t(b[0]-a[0]),dn=t(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const runMs=()=>RUN?RUN.acc+(RUN.state==='running'?Date.now()-RUN.t0:0):0;
+const paceTxt=(sec,m)=>m>20?mmss(sec/(m/1000)):'–:–';
+function runActive(){return RUN&&(RUN.state==='running'||RUN.state==='paused')}
+async function wake(){try{if('wakeLock' in navigator&&runActive())RUN.lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&runActive())wake()});
+function openRunTracker(){if(!('geolocation' in navigator)){toast('GPS is not available in this browser');return}
+ if(runActive()){showRunDlg();return}
+ RUN={state:'ready',acc:0,t0:0,dist:0,pts:[],splits:[],last:null,watch:null,lock:null,gacc:null,tick:null};showRunDlg();startGps()}
+function showRunDlg(){const plan=cardioOf()?cardioSession(today,((P().sch[pd(today).getDay()]||{}).c)||0):null;
+ modal(`<h2>Track a run</h2>${plan?`<p class="mut">Today's plan: ${esc(plan)}</p>`:''}<div class="rt"><div class="rtime" id="rtT">0:00</div><div class="g3 rstats"><div><b id="rtD">0.00</b><span>km</span></div><div><b id="rtP">–:–</b><span>pace /km</span></div><div><b id="rtA">–:–</b><span>avg /km</span></div></div><div id="rtLeaf" class="rmap leaf"></div><svg id="rtMap" class="rmap" viewBox="0 0 300 150" role="img" aria-label="Your route" hidden></svg><div class="mut gps" id="rtGps">Finding GPS… step outside for the best signal.</div><div id="rtSplits" class="splits"></div></div>
+ <div class="row nw"><button class="dbtn pri" id="rtGo" style="flex:1">Start</button></div><button class="dbtn" id="rtStop" hidden>Finish and save</button><button class="dbtn" id="rtDrop" hidden>Discard run</button>
+ <p class="mut">Keep Level Up open with the screen on while you run. Phones pause GPS for web apps when the screen locks.</p>`);
+ $('dlgX').onclick=()=>{if(runActive()){toast('Finish or discard the run first');$('rtDrop').hidden=false}else{stopGps();closeModal()}};
+ $('rtGo').onclick=()=>{buzz(20);if(RUN.state==='ready'||RUN.state==='paused'){RUN.state='running';RUN.t0=Date.now();RUN.last=null;wake();$('rtGo').textContent='Pause';$('rtStop').hidden=false}else{RUN.acc+=Date.now()-RUN.t0;RUN.state='paused';$('rtGo').textContent='Resume'}runUI()};
+ $('rtStop').onclick=finishRun;$('rtDrop').onclick=()=>{stopGps();RUN=null;closeModal();toast('Run discarded')};
+ if(RUN.state!=='ready'){$('rtGo').textContent=RUN.state==='running'?'Pause':'Resume';$('rtStop').hidden=false}
+ clearInterval(RUN.tick);RUN.tick=setInterval(runUI,1000);RUN.map=null;RUN.line=null;loadLeaflet().then(()=>{if(!$('rtLeaf')||!RUN)return;RUN.map=L.map('rtLeaf',{zoomControl:false,attributionControl:true}).setView([28.46,77.03],15);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(RUN.map);RUN.line=L.polyline([],{color:'#ff6a1a',weight:5}).addTo(RUN.map);RUN.dot=L.circleMarker([0,0],{radius:7,color:'#fff',fillColor:'#2a55ff',fillOpacity:1,weight:3});runUI()}).catch(()=>{if($('rtLeaf'))$('rtLeaf').hidden=true;if($('rtMap'))$('rtMap').hidden=false});runUI()}
+function startGps(){RUN.watch=navigator.geolocation.watchPosition(p=>{if(!RUN)return;const c=p.coords;RUN.gacc=Math.round(c.accuracy);if(!RUN.gpos){RUN.gpos=[c.latitude,c.longitude];if(RUN.map)RUN.map.setView(RUN.gpos,16)}
+  if(RUN.state==='running'&&c.accuracy<=35){const pt=[c.latitude,c.longitude,p.timestamp||Date.now()];
+   if(RUN.last){const dd=hav(RUN.last,pt),dt=(pt[2]-RUN.last[2])/1000;if(dd<2)return runUI();if(dt>0&&dd/dt>8){RUN.last=pt;return}RUN.dist+=dd;while(RUN.dist>=(RUN.splits.length+1)*1000){RUN.splits.push(Math.round(runMs()/1000));buzz([40,60,40]);toast('Kilometre '+RUN.splits.length+' done!')}}
+   RUN.last=pt;RUN.pts.push(pt)}
+  runUI()},e=>{const m=e.code===1?'Location permission denied. Allow location for this site, then try again.':'GPS signal lost. Keep going, it will reconnect.';const g=$('rtGps');if(g)g.textContent=m;if(e.code===1&&RUN){RUN.denied=1}},{enableHighAccuracy:true,maximumAge:0,timeout:30000})}
+function stopGps(){if(!RUN)return;if(RUN.watch!=null)navigator.geolocation.clearWatch(RUN.watch);clearInterval(RUN.tick);try{RUN.lock&&RUN.lock.release()}catch(e){}}
+function runUI(){if(!RUN||!$('rtT'))return;const sec=runMs()/1000;$('rtT').textContent=mmss(sec);$('rtD').textContent=(RUN.dist/1000).toFixed(2);$('rtA').textContent=paceTxt(sec,RUN.dist);
+ const P_=RUN.pts,n=P_.length;let cp='–:–';if(n>2){let j=n-1,dd=0;while(j>0&&(P_[n-1][2]-P_[j-1][2])<30000){dd+=hav(P_[j-1],P_[j]);j--}const dt=(P_[n-1][2]-P_[j][2])/1000;if(dd>15&&dt>0)cp=mmss(dt/(dd/1000))}$('rtP').textContent=RUN.state==='running'?cp:'–:–';
+ if(!RUN.denied)$('rtGps').textContent=RUN.gacc==null?'Finding GPS… step outside for the best signal.':(RUN.gacc<=35?'GPS ready ±'+RUN.gacc+' m':'Weak GPS (±'+RUN.gacc+' m). Waiting for a better signal…')+(RUN.state==='paused'?' · paused':'');
+ $('rtSplits').innerHTML=RUN.splits.map((t,i)=>`<span>km ${i+1}: <b>${mmss(t-(RUN.splits[i-1]||0))}</b></span>`).join('');
+ if(RUN.map&&n){const ll=P_.map(p=>[p[0],p[1]]);RUN.line.setLatLngs(ll);RUN.dot.setLatLng(ll[n-1]).addTo(RUN.map);RUN.map.setView(ll[n-1],RUN.map.getZoom()<15?16:RUN.map.getZoom(),{animate:false})}else if(RUN.map&&RUN.last==null&&RUN.gpos){RUN.map.setView(RUN.gpos,16)}
+ const svg=$('rtMap');if(n>1){const la=P_.map(p=>p[0]),lo=P_.map(p=>p[1]),a=Math.min(...la),b=Math.max(...la),c=Math.min(...lo),d=Math.max(...lo),k=Math.cos(a*Math.PI/180),sp=Math.max(b-a,(d-c)*k,1e-5),X=v=>150+((v-(c+d)/2)*k/sp)*130,Y=v=>75-((v-(a+b)/2)/sp)*130;
+  svg.innerHTML=`<polyline points="${P_.map(p=>X(p[1]).toFixed(1)+','+Y(p[0]).toFixed(1)).join(' ')}" fill="none" stroke="var(--or)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(P_[n-1][1])}" cy="${Y(P_[n-1][0])}" r="6" fill="var(--bl)"/>`}}
+function finishRun(){if(!RUN)return;if(RUN.state==='running'){RUN.acc+=Date.now()-RUN.t0;RUN.state='paused'}const sec=Math.round(runMs()/1000),km=Math.round(RUN.dist/10)/100;
+ if(km<0.05){toast('Too short to save. Keep going or discard.');$('rtDrop').hidden=false;return}
+ stopGps();const st=Math.max(1,Math.ceil(RUN.pts.length/150)),t0=RUN.pts.length?RUN.pts[0][2]:Date.now(),path=RUN.pts.filter((p,i)=>i%st===0||i===RUN.pts.length-1).map(p=>[+p[0].toFixed(5),+p[1].toFixed(5),Math.round((p[2]-t0)/1000)]);
+ const best=Math.min(Infinity,...allDates().map(s=>S.days[s].run).filter(r=>r&&r.km>=4.95).map(r=>r.sec/r.km*5));
+ const d=day(today);d.run={km,sec,gps:1,splits:RUN.splits,path,start:t0};RUN.state='done';const dn=autoSync(today);saveDay(today);buzz([50,50,120]);confetti();
+ const pr=km>=4.95&&sec/km*5<best;postEvent('run','ran '+km+' km in '+mmss(sec)+' ('+mmss(sec/km)+'/km)'+(pr?' NEW 5K BEST!':''));
+ modal(`<div class="lvup"><div class="chestbig">${ic('run')}</div><h2>${km} km in ${mmss(sec)}</h2><p>Average pace <b>${mmss(sec/km)}/km</b>${pr?'<br><b>New 5K best!</b>':''}</p><p class="mut">+10 XP${dn.includes('Cardio')?', cardio quest +50':''}</p><button class="dbtn pri" onclick="this.closest('dialog').close()">Nice</button></div>`);RUN=null;renderAll()}
+$('dlg').addEventListener('cancel',e=>{if(runActive())e.preventDefault()});
+
+
+let leafP=null;
+function loadLeaflet(){if(window.L)return Promise.resolve();if(leafP)return leafP;leafP=new Promise((res,rej)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=()=>res();s.onerror=()=>{leafP=null;rej()};document.head.appendChild(s)});return leafP}
+function gpxOf(s){const r=S.days[s].run,st=r.start||pd(s).getTime(),pts=(r.path||[]).map(p=>`<trkpt lat="${+p[0]}" lon="${+p[1]}"><time>${new Date(st+(+p[2]||0)*1000).toISOString()}</time></trkpt>`).join('');
+ return`<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Level Up" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>Level Up run ${s}</name></metadata><trk><name>Run ${s}</name><type>running</type><trkseg>${pts}</trkseg></trk></gpx>`}
+function downloadGPX(s){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([gpxOf(s)],{type:'application/gpx+xml'}));a.download='level-up-run-'+s+'.gpx';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast('GPX saved. Upload it at strava.com/upload/select')}
+function viewRun(s){const r=S.days[s].run;modal(`<h2>${r.km} km · ${mmss(r.sec)}</h2><p class="mut">${esc(s)} · ${mmss(r.sec/r.km)}/km</p><div id="rvMap" class="rmap leaf big"></div>${(r.splits||[]).length?`<div class="splits">${r.splits.map((t,i)=>`<span>km ${i+1}: <b>${mmss(t-(r.splits[i-1]||0))}</b></span>`).join('')}</div>`:''}${(r.path||[]).length>1?`<button class="dbtn" id="rvGpx">Export GPX (for Strava or other apps)</button>`:''}`);
+ if($('rvGpx'))$('rvGpx').onclick=()=>downloadGPX(s);
+ if((r.path||[]).length>1)loadLeaflet().then(()=>{if(!$('rvMap'))return;const ll=r.path.map(p=>[p[0],p[1]]),m=L.map('rvMap',{zoomControl:true});L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);const pl=L.polyline(ll,{color:'#ff6a1a',weight:5}).addTo(m);L.circleMarker(ll[0],{radius:6,color:'#fff',fillColor:'#0f8f55',fillOpacity:1,weight:2}).addTo(m);L.circleMarker(ll[ll.length-1],{radius:6,color:'#fff',fillColor:'#d0342c',fillOpacity:1,weight:2}).addTo(m);m.fitBounds(pl.getBounds(),{padding:[20,20]})}).catch(()=>{if($('rvMap'))$('rvMap').innerHTML='<p class="mut">Map could not load (offline?).</p>'});else $('rvMap').innerHTML='<p class="mut">No GPS route for this run (logged by hand).</p>'}
+document.addEventListener('click',e=>{const v=e.target.closest('[data-run]');if(v)viewRun(v.dataset.run)});
+
 /* ================= install helpers ================= */
 let deferredPrompt=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;if(tab==='today'&&!$('app').hidden)renderToday()});
 function isIOS(){return/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
@@ -572,7 +676,9 @@ async function afterAuth(){
  if(sb&&me.uid){try{await pull();await loadProfile()}catch(e){toast('Could not reach the server. Working offline.')}if(crew){subscribeCrew();loadCrew()}queueScore()}
  if(!S.plan){S.draft=S.draft||{};qi=0;renderOnb();return}
  prevBadges=null;checkBadges();enterApp()}
-async function boot(){loadLocal();today=ds(new Date());cur=today;
+function hideSplash(){const sp=$('splash');if(!sp)return;let warm=false;try{warm=!!sessionStorage.getItem('lu_warm');sessionStorage.setItem('lu_warm','1')}catch(e){}
+ const wait=warm||RM.matches?0:Math.max(0,1300-(performance.now()));setTimeout(()=>{sp.classList.add('out');setTimeout(()=>sp.remove(),450)},wait)}
+async function boot(){setTimeout(hideSplash,0);loadLocal();today=ds(new Date());cur=today;
  if(sb){const{data}=await sb.auth.getSession();if(data.session){me.uid=data.session.user.id;me.email=data.session.user.email}
   sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY'){modal(`<h2>New password</h2><input id="npw" type="password" minlength="8"><button class="dbtn pri" id="npwOk">Save</button>`);$('npwOk').onclick=async()=>{const{error}=await sb.auth.updateUser({password:$('npw').value});toast(error?error.message:'Password updated');closeModal()}}if(ev==='SIGNED_OUT'){me.uid=null}});
   if(!me.uid&&!S.offline){renderAuth();return}}

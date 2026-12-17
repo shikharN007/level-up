@@ -6,7 +6,7 @@ const Q=[
  {id:'age',t:'num',q:'How old are you?',u:'years',min:13,max:90,req:1},
  {id:'height',t:'num',q:'Height',u:'cm',min:120,max:230,req:1,hint:'6 ft = 183 cm, 5 ft 6 in = 168 cm'},
  {id:'weight',t:'num',q:'Current weight',u:'kg',min:30,max:250,step:0.1,req:1},
- {id:'goal',t:'choice',q:'Main goal',o:[['fatloss','Lose fat'],['recomp','Lose fat and build muscle'],['muscle','Build muscle'],['stamina','Stamina and running'],['maintain','Stay healthy, maintain']],req:1},
+ {id:'goal',t:'multi',q:'What are your goals?',hint:'Pick all that apply. Lose fat + build muscle becomes a body recomposition plan.',req:1,o:[['fatloss','Lose fat'],['recomp','Lose fat and build muscle'],['muscle','Build muscle'],['stamina','Stamina and running'],['maintain','Stay healthy, maintain']],req:1},
  {id:'goalW',t:'num',q:'Goal weight',u:'kg',min:30,max:250,step:0.1,hint:'Leave it as your current weight if you only care about how you look and feel.',def:a=>a.weight},
  {id:'cond',t:'multi',q:'Anything we should plan around?',hint:'Pick all that apply. This stays private to you.',o:[['pcos','PCOS / PCOD'],['adhd','ADHD or easily distracted'],['thyroid','Thyroid condition'],['sugar','Diabetes or prediabetes'],['bp','High blood pressure'],['knee','Knee pain'],['back','Lower back pain'],['shoulder','Shoulder pain'],['none','None of these']]},
  {id:'safety',t:'multi',q:'Safety check',hint:'Pick any that are true. It changes your plan to keep you safe.',o:a=>[...(a.sex==='female'?[['preg','Pregnant or breastfeeding']]:[]),['heart','Chest pain, fainting or dizziness when active, or a heart condition'],['ed','I have struggled with an eating disorder, or tracking food makes me anxious'],['none','None of these']]},
@@ -35,6 +35,7 @@ const Q=[
 ];
 
 const arr=x=>Array.isArray(x)?x:(x==null||x===''?[]:[x]);
+const mainGoal=a=>{const G=arr(a.goal);return (G.includes('fatloss')&&G.includes('muscle'))||G.includes('recomp')?'recomp':G.includes('fatloss')?'fatloss':G.includes('muscle')?'muscle':G.includes('stamina')?'stamina':'maintain'};
 const r5=x=>Math.round(x/5)*5, r10=x=>Math.round(x/10)*10;
 const tm=s=>{if(!s)return null;const[a,b]=s.split(':').map(Number);return a*60+b};
 const ft=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
@@ -48,7 +49,7 @@ function targets(a){
  const af=Math.min(1.9,base+0.04*(+a.days||3)+((+a.stepsNow||5000)>=8500?0.05:0));
  const tdee=bmr*af;
  const pcos=has(a,'cond','pcos'),teen=age<18,preg=has(a,'safety','preg'),ed=has(a,'safety','ed');
- let adj={fatloss:pcos||bmi<23?-0.15:-0.2,recomp:(w-(+a.goalW||w))>3?-0.15:-0.1,muscle:0.08,stamina:(+a.goalW<w?-0.1:0),maintain:0}[a.goal]??0;
+ let adj={fatloss:pcos||bmi<23?-0.15:-0.2,recomp:(w-(+a.goalW||w))>3?-0.15:-0.1,muscle:0.08,stamina:(+a.goalW<w?-0.1:0),maintain:0}[mainGoal(a)]??0;
  const notes=[];
  if(teen){adj=Math.max(0,adj);notes.push('You\'re under 18, so this plan doesn\'t cut calories. You\'re still growing: eat to fuel training and build habits. Check any weight-loss plans with a parent and a doctor.')}
  if(preg){adj=0;notes.push('Pregnant or breastfeeding: no calorie deficit. Get your doctor\'s OK before starting or changing exercise, and follow their guidance on weight.')}
@@ -56,7 +57,7 @@ function targets(a){
  if(adj<0)kcal=Math.max(kcal,floor,bmr*0.95);
  kcal=r10(kcal);
  const refW=bmi>30?Math.max(+a.goalW||w,(h/100)**2*27):w;
- const gpk={fatloss:1.8,recomp:1.8,muscle:1.8,stamina:1.6,maintain:1.6}[a.goal]||1.6;
+ const gpk={fatloss:1.8,recomp:1.8,muscle:1.8,stamina:1.6,maintain:1.6}[mainGoal(a)]||1.6;
  const protein=r5(refW*(teen?1.4:gpk));
  const fat=Math.round(kcal*(pcos?0.3:0.27)/9),carbs=Math.max(0,Math.round((kcal-protein*4-fat*9)/4));
  const fiber=Math.max(25,Math.round(kcal/1000*14));
@@ -131,7 +132,7 @@ function schedule(a,c){
 }
 function cardioType(a,c){
  const low=c.avoid.has('J');
- const CA=arr(a.cardio),M={fat:low?'lowimp':'zone2','5k':'run5k_beg','10k':'run_int',hiit:low?'lowimp':'hiit'};for(const k of ['10k','5k','hiit','fat'])if(CA.includes(k))return M[k];return null;
+ const CA=arr(a.cardio).filter(x=>x!=='none');if(!CA.length&&arr(a.goal).includes('stamina'))CA.push('fat');const M={fat:low?'lowimp':'zone2','5k':'run5k_beg','10k':'run_int',hiit:low?'lowimp':'hiit'};for(const k of ['10k','5k','hiit','fat'])if(CA.includes(k))return M[k];return null;
 }
 
 function meals(a,T){
@@ -214,12 +215,12 @@ window.LU_generatePlan=function(a){
  const pr=prep(a);
  return{v:1,answers:a,created:new Date().toISOString(),start,targets:T,workouts,sch,meals:meals(a,T),prep:pr,reminders:reminders(a,T,sch,c),quests:quests(a,T,sch,pr.day),notes:notes(a,T),diet:a.diet,sex:a.sex};
 };
-window.LU_ctx=ctxOf;window.LU_candidates=candidates;window.LU_startW=startW;
+window.LU_mainGoal=mainGoal;window.LU_ctx=ctxOf;window.LU_candidates=candidates;window.LU_startW=startW;
 })();
 
 /* The coach plan built in chat (Gurgaon–Agra, 16 weeks). */
 window.LU_coachPlan=function(){
- const a={name:'',sex:'male',age:23,height:183,weight:86.5,goal:'fatloss',goalW:76.5,cond:['adhd'],safety:['none'],job:'desk',stepsNow:'5500',exp:'1',equip:['small'],extras:['none'],days:'5',len:'45',focus:['core','arms','legs'],cardio:['5k'],canRun:'0',runGoal:'25:00',diet:'veg',allergy:'',wake:'06:45',sleep:'23:00',work:['08:30','17:30'],when:'after',kitchen:'basic',fridge:'yes',prepDay:'0',weekend:['travel'],struggle:['crave','friends','tired']};
+ const a={name:'',sex:'male',age:23,height:183,weight:86.5,goal:['fatloss','stamina'],goalW:76.5,cond:['adhd'],safety:['none'],job:'desk',stepsNow:'5500',exp:'1',equip:['small'],extras:['none'],days:'5',len:'45',focus:['core','arms','legs'],cardio:['5k'],canRun:'0',runGoal:'25:00',diet:'veg',allergy:'',wake:'06:45',sleep:'23:00',work:['08:30','17:30'],when:'after',kitchen:'basic',fridge:'yes',prepDay:'0',weekend:['travel'],struggle:['crave','friends','tired']};
  const p=LU_generatePlan(a);
  Object.assign(p.targets,{kcal:2200,protein:140,fat:60,carbs:280,steps:8000,water:12,fiveK:1500});
  p.start='2026-12-21';
